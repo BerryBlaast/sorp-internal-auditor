@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<nmaprun scanner="nmap" args="nmap -sS -Pn -oX - -p 53,80,88,135,139,389,443,445,631,636,2049,3389,9100 --script smb2-security-mode 10.10.20.20" start="1765180800" startstr="Mon Dec  8 08:00:00 2026" version="7.94" xmloutputversion="1.05">
+<host starttime="1765180801" endtime="1765180815">
+<status state="up" reason="arp-response" reason_ttl="0"/>
+<address addr="10.10.20.20" addrtype="ipv4"/>
+<address addr="00:50:56:AA:BB:20" addrtype="mac" vendor="VMware, Inc."/>
+<hostnames>
+<hostname name="fs01.sorp.lab" type="PTR"/>
+</hostnames>
+<ports>
+<port protocol="tcp" portid="135">
+<state state="open" reason="syn-ack" reason_ttl="128"/>
+<service name="msrpc" product="Microsoft Windows RPC" ostype="Windows" method="probed" conf="10"/>
+</port>
+<port protocol="tcp" portid="139">
+<state state="open" reason="syn-ack" reason_ttl="128"/>
+<service name="netbios-ssn" product="Microsoft Windows netbios-ssn" ostype="Windows" method="probed" conf="10"/>
+</port>
+<port protocol="tcp" portid="445">
+<state state="open" reason="syn-ack" reason_ttl="128"/>
+<service name="microsoft-ds" product="Microsoft Windows SMB" ostype="Windows" method="probed" conf="10"/>
+</port>
+<port protocol="tcp" portid="3389">
+<state state="open" reason="syn-ack" reason_ttl="128"/>
+<service name="ms-wbt-server" product="Microsoft Terminal Services" ostype="Windows" method="probed" conf="10"/>
+</port>
+</ports>
+<hostscript>
+<script id="smb2-security-mode" output="&#xa;  2.02:&#xa;    Message signing enabled and required">
+<table key="2.02">
+<elem key="Message signing enabled and required">true</elem>
+</table>
+</script>
+</hostscript>
+</host>
+<runstats>
+<finished time="1765180816" timestr="Mon Dec  8 08:00:16 2026" summary="Nmap done" elapsed="16.02" exit="success"/>
+<hosts up="1" down="0" total="1"/>
+</runstats>
+</nmaprun>

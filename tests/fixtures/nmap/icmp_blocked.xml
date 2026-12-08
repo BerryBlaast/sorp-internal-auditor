@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<nmaprun scanner="nmap" args="nmap -sS -Pn -oX - -p 139,445,631 10.10.20.21" start="1765180870" version="7.94" xmloutputversion="1.05">
+<host starttime="1765180871" endtime="1765180873">
+<status state="up" reason="user-set" reason_ttl="0"/>
+<address addr="10.10.20.21" addrtype="ipv4"/>
+<ports>
+</ports>
+</host>
+<runstats>
+<finished time="1765180874" summary="Nmap done" elapsed="4.02" exit="success"/>
+<hosts up="1" down="0" total="1"/>
+</runstats>
+</nmaprun>
