@@ -1,0 +1,272 @@
+# SORP — Intended-access policy (authoritative ground truth for the calculator).
+# Default is DENY: anything not granted here is expected to be refused.
+version: "1.0"
+policy_id: SORP-POLICY-2026-12
+lab_id: SORP-LAB-2026
+generated: "2026-12-08"
+default_decision: deny
+
+ops_vocabulary: [list, read, write, delete, manage, print]
+
+op_semantics:
+  list: "Enumerate the resource and its entries (share root, directory, queue)."
+  read: "Open and read file content or queue metadata."
+  write: "Create new files/dirs inside an authorized sandbox path."
+  delete: "Delete only artifacts created by this run."
+  manage: "Change ACL/configuration: share permissions, printer queue, service config."
+  print: "Submit a print job (never exercised in this project; only ACL-modelled)."
+
+sensitivity_weights:
+  low: 1
+  medium: 2
+  high: 3
+  critical: 4
+
+lab_constants:
+  domain_sid: S-1-5-21-3177882233-1993457619-2753340714
+  orphan_sid: S-1-5-21-3177882233-1993457619-2753340714-1999
+  everyone_sid: S-1-1-0
+  authenticated_users_sid: S-1-5-11
+  guest_sid: S-1-5-21-3177882233-1993457619-2753340714-501
+
+subjects:
+  - id: hr.user
+    account: 'SORP\hr.user'
+    display_name: Riya Nair
+    department: HR
+    role: staff
+    privilege: standard
+    unix_user: hruser
+    groups: [DL_HR_Managers, GG_HR_Staff, GG_AllStaff, Domain Users]
+    credential_env: SORP_CRED_HR_USER
+
+  - id: fin.user
+    account: 'SORP\fin.user'
+    display_name: Marco Silva
+    department: Finance
+    role: staff
+    privilege: standard
+    unix_user: finuser
+    groups: [GG_Finance_Staff, GG_AllStaff, Domain Users]
+    credential_env: SORP_CRED_FIN_USER
+
+  - id: sales.user
+    account: 'SORP\sales.user'
+    display_name: Dana Okafor
+    department: Sales
+    role: staff
+    privilege: standard
+    unix_user: salesuser
+    groups: [GG_Sales_Staff, GG_Sales_EMEA, GG_AllStaff, Domain Users]
+    credential_env: SORP_CRED_SALES_USER
+
+  - id: it.admin
+    account: 'SORP\it.admin'
+    display_name: Ivan Petrov
+    department: IT
+    role: admin
+    privilege: elevated
+    unix_user: itadmin
+    groups: [GG_IT_Admins, GG_AllStaff, Domain Admins, Domain Users]
+    credential_env: SORP_CRED_IT_ADMIN
+
+  - id: consultant
+    account: 'SORP\consultant'
+    display_name: Casey Lin
+    department: Consultant
+    role: consultant
+    privilege: consultant
+    unix_user: consultant
+    groups: [GG_Consultants, GG_AllStaff, Domain Users]
+    credential_env: SORP_CRED_CONSULTANT
+
+  - id: svc_ldap
+    account: 'SORP\svc_ldap'
+    display_name: LDAP Reader
+    department: Service
+    role: service
+    privilege: service
+    groups: [Domain Users]
+    credential_env: SORP_CRED_SVC_LDAP
+
+  - id: guest
+    account: 'SORP\Guest'
+    display_name: Guest
+    department: Service
+    role: guest
+    privilege: guest
+    groups: [Everyone]
+    credential_env: null
+
+resources:
+  - id: fs01.hr_shared
+    host: fs01
+    kind: smb_share
+    share: HR_Shared
+    path: 'D:\Shares\HR'
+    unc: '\\FS01\HR_Shared'
+    sensitivity: high
+    catalog_ids: [MC-01, MC-06]
+
+  - id: fs01.finance_shared
+    host: fs01
+    kind: smb_share
+    share: Finance_Shared
+    path: 'D:\Shares\Finance'
+    unc: '\\FS01\Finance_Shared'
+    sensitivity: critical
+    catalog_ids: [MC-02]
+
+  - id: fs01.sales_shared
+    host: fs01
+    kind: smb_share
+    share: Sales_Shared
+    path: 'D:\Shares\Sales'
+    unc: '\\FS01\Sales_Shared'
+    sensitivity: medium
+    catalog_ids: [MC-09]
+
+  - id: fs01.sales_q4
+    host: fs01
+    kind: smb_share
+    share: Sales_Shared
+    path: 'D:\Shares\Sales\Q4'
+    unc: '\\FS01\Sales_Shared\Q4'
+    sensitivity: high
+    catalog_ids: [MC-03]
+
+  - id: fs01.it_admin
+    host: fs01
+    kind: smb_share
+    share: IT_Admin
+    path: 'D:\Shares\IT'
+    unc: '\\FS01\IT_Admin'
+    sensitivity: critical
+    catalog_ids: [MC-04, MC-16]
+
+  - id: fs01.public
+    host: fs01
+    kind: smb_share
+    share: Public
+    path: 'D:\Shares\Public'
+    unc: '\\FS01\Public'
+    sensitivity: low
+    catalog_ids: [MC-05]
+
+  - id: fs01.engagement
+    host: fs01
+    kind: smb_share
+    share: Engagement
+    path: 'D:\Shares\Engagement'
+    unc: '\\FS01\Engagement'
+    sensitivity: low
+    catalog_ids: []
+
+  - id: fs01.smb_service
+    host: fs01
+    kind: smb_service
+    service: smb
+    path: 'D:\Shares'
+    sensitivity: medium
+    catalog_ids: [MC-07, MC-08]
+
+  - id: fs01.printer_hr
+    host: fs01
+    kind: printer
+    queue: HR-Printer-01
+    unc: '\\FS01\HR-Printer-01'
+    interfaces: [445]
+    sensitivity: medium
+    catalog_ids: [MC-10]
+
+  - id: fs01.printer_fin
+    host: fs01
+    kind: printer
+    queue: FIN-Printer-01
+    unc: '\\FS01\FIN-Printer-01'
+    interfaces: [445]
+    sensitivity: medium
+    catalog_ids: []
+
+  - id: mfp01.print_service
+    host: mfp01
+    kind: printer
+    queue: MFP01
+    ip: 10.10.20.60
+    interfaces: [631, 9100, 80]
+    sensitivity: medium
+    catalog_ids: [MC-11]
+
+  - id: lnx01.sales_drop
+    host: lnx01
+    kind: smb_share
+    share: sales_drop
+    path: /srv/samba/sales_drop
+    unc: '\\LNX01\sales_drop'
+    sensitivity: medium
+    catalog_ids: [MC-14]
+
+  - id: lnx01.finance_archive
+    host: lnx01
+    kind: smb_share
+    share: finance_archive
+    path: /srv/samba/finance_archive
+    unc: '\\LNX01\finance_archive'
+    sensitivity: critical
+    catalog_ids: [MC-13]
+
+  - id: lnx01.public
+    host: lnx01
+    kind: smb_share
+    share: public
+    path: /srv/samba/public
+    unc: '\\LNX01\public'
+    sensitivity: low
+    catalog_ids: [MC-15]
+
+  - id: lnx01.cups
+    host: lnx01
+    kind: cups_queue
+    queue: PRN-CUPS-01
+    uri: 'ipp://lnx01.sorp.lab:631/printers/PRN-CUPS-01'
+    interfaces: [631]
+    sensitivity: medium
+    catalog_ids: [MC-12]
+
+# Grants are the INTENDED state. Absence of a grant == expected deny.
+grants:
+  - {subject: hr.user, resource: fs01.hr_shared, ops: [list, read, write, delete]}
+  - {subject: hr.user, resource: fs01.public, ops: [list, read]}
+  - {subject: hr.user, resource: fs01.printer_hr, ops: [print]}
+  - {subject: hr.user, resource: lnx01.public, ops: [list, read]}
+
+  - {subject: fin.user, resource: fs01.finance_shared, ops: [list, read, write, delete]}
+  - {subject: fin.user, resource: fs01.public, ops: [list, read]}
+  - {subject: fin.user, resource: fs01.printer_fin, ops: [print]}
+  - {subject: fin.user, resource: lnx01.finance_archive, ops: [list, read, write, delete]}
+  - {subject: fin.user, resource: lnx01.public, ops: [list, read]}
+
+  - {subject: sales.user, resource: fs01.sales_shared, ops: [list, read, write, delete]}
+  - {subject: sales.user, resource: fs01.public, ops: [list, read]}
+  - {subject: sales.user, resource: lnx01.sales_drop, ops: [list, read, write, delete]}
+  - {subject: sales.user, resource: lnx01.public, ops: [list, read]}
+  - {subject: sales.user, resource: lnx01.cups, ops: [print]}
+
+  - {subject: consultant, resource: fs01.engagement, ops: [list, read, write, delete]}
+  - {subject: consultant, resource: fs01.public, ops: [list, read]}
+  - {subject: consultant, resource: lnx01.public, ops: [list, read]}
+
+  - {subject: it.admin, resource: fs01.hr_shared, ops: [list, read, write, delete, manage]}
+  - {subject: it.admin, resource: fs01.finance_shared, ops: [list, read, write, delete, manage]}
+  - {subject: it.admin, resource: fs01.sales_shared, ops: [list, read, write, delete, manage]}
+  - {subject: it.admin, resource: fs01.sales_q4, ops: [list, read, write, delete, manage]}
+  - {subject: it.admin, resource: fs01.it_admin, ops: [list, read, write, delete, manage]}
+  - {subject: it.admin, resource: fs01.public, ops: [list, read, write, delete, manage]}
+  - {subject: it.admin, resource: fs01.engagement, ops: [list, read, write, delete, manage]}
+  - {subject: it.admin, resource: fs01.smb_service, ops: [manage]}
+  - {subject: it.admin, resource: fs01.printer_hr, ops: [print, manage]}
+  - {subject: it.admin, resource: fs01.printer_fin, ops: [print, manage]}
+  - {subject: it.admin, resource: lnx01.sales_drop, ops: [list, read, write, delete, manage]}
+  - {subject: it.admin, resource: lnx01.finance_archive, ops: [list, read, write, delete, manage]}
+  - {subject: it.admin, resource: lnx01.public, ops: [list, read, write, delete, manage]}
+  - {subject: it.admin, resource: lnx01.cups, ops: [print, manage]}

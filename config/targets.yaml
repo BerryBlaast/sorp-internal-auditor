@@ -1,0 +1,188 @@
+# SORP — Declarative target inventory (ground truth of "what exists")
+# No secrets here. Credentials are referenced by environment-variable name only.
+version: "1.0"
+lab_id: SORP-LAB-2026
+generated: "2026-12-08"
+
+scope:
+  cidr: 10.10.20.0/24
+  authorized: true
+  authorization_ref: docs/scope.md#2-authorization
+  exclude_ips: [10.10.20.1]
+  max_concurrency: 4
+
+discovery:
+  tool: nmap
+  binary: nmap
+  timing: "-T3"
+  host_timeout_s: 120
+  retries: 2
+  cache_ttl_s: 86400
+  tcp_ports: [53, 80, 88, 135, 139, 389, 443, 445, 631, 636, 2049, 3389, 9100]
+  udp_ports: []
+
+credentials:
+  provider: env
+  prefix: SORP_CRED_
+  accounts:
+    - {subject: hr.user, username: 'SORP\hr.user', env: SORP_CRED_HR_USER}
+    - {subject: fin.user, username: 'SORP\fin.user', env: SORP_CRED_FIN_USER}
+    - {subject: sales.user, username: 'SORP\sales.user', env: SORP_CRED_SALES_USER}
+    - {subject: it.admin, username: 'SORP\it.admin', env: SORP_CRED_IT_ADMIN}
+    - {subject: consultant, username: 'SORP\consultant', env: SORP_CRED_CONSULTANT}
+    - subject: svc_ldap
+      username: 'SORP\svc_ldap'
+      env: SORP_CRED_SVC_LDAP
+      bind_dn: 'CN=LDAP Reader,OU=Service Accounts,DC=sorp,DC=lab'
+      read_only: true
+
+hosts:
+  - id: dc01
+    hostname: DC01
+    fqdn: dc01.sorp.lab
+    ip: 10.10.20.10
+    os: windows_server_2022
+    roles: [domain_controller, dns, ldap]
+    enabled: true
+    tags: [identity, critical]
+    expected_services:
+      - {name: dns, port: 53, proto: udp, product: microsoft-dns}
+      - {name: kerberos, port: 88, proto: tcp, product: microsoft-kerberos}
+      - {name: ldap, port: 389, proto: tcp, product: microsoft-ad-ldap, auth: simple_bind}
+      - {name: ldaps, port: 636, proto: tcp, product: microsoft-ad-ldaps}
+      - {name: smb, port: 445, proto: tcp, product: microsoft-ds}
+    identity_backend: ldap
+    share_host: false
+
+  - id: fs01
+    hostname: FS01
+    fqdn: fs01.sorp.lab
+    ip: 10.10.20.20
+    os: windows_server_2022
+    roles: [file_server, print_server, smb]
+    enabled: true
+    tags: [data, print, high_value]
+    expected_services:
+      - {name: msrpc, port: 135, proto: tcp, product: microsoft-rpc}
+      - {name: netbios-ssn, port: 139, proto: tcp, product: microsoft-ds}
+      - {name: smb, port: 445, proto: tcp, product: microsoft-ds}
+      - {name: rdp, port: 3389, proto: tcp, product: microsoft-rdp}
+      - {name: spooler, port: 445, proto: tcp, product: microsoft-spooler, note: rpc-over-smb}
+    identity_backend: ldap
+    share_host: true
+    acl_style: ntfs
+
+  - id: lnx01
+    hostname: LNX01
+    fqdn: lnx01.sorp.lab
+    ip: 10.10.20.21
+    os: ubuntu_22_04
+    roles: [samba_member, cups]
+    enabled: true
+    tags: [data, print]
+    expected_services:
+      - {name: netbios-ssn, port: 139, proto: tcp, product: samba}
+      - {name: smb, port: 445, proto: tcp, product: samba-4.15}
+      - {name: ipp, port: 631, proto: tcp, product: cups}
+    identity_backend: samba
+    share_host: true
+    acl_style: posix
+
+  - id: mfp01
+    hostname: MFP01
+    fqdn: mfp01.sorp.lab
+    ip: 10.10.20.60
+    os: network_mfp
+    roles: [printer_device]
+    enabled: true
+    tags: [print, embedded]
+    expected_services:
+      - {name: ipp, port: 631, proto: tcp, product: ipp}
+      - {name: raw-print, port: 9100, proto: tcp, product: jetdirect}
+      - {name: http-admin, port: 80, proto: tcp, product: embedded-web}
+    identity_backend: none
+    share_host: false
+    probe_policy: interface_only
+
+  - id: nas01
+    hostname: NAS01
+    fqdn: nas01.sorp.lab
+    ip: 10.10.20.30
+    os: ubuntu_22_04
+    roles: [nfs_server]
+    enabled: false
+    tags: [deferred, nfs]
+    deferred_reason: "NFS module deferred per Phase 0 decision A4"
+    expected_services:
+      - {name: nfs, port: 2049, proto: tcp, product: nfs}
+    identity_backend: none
+    share_host: true
+    acl_style: nfs
+
+  - id: ws-hr01
+    hostname: WS-HR01
+    fqdn: ws-hr01.sorp.lab
+    ip: 10.10.20.31
+    os: windows_11
+    roles: [workstation]
+    enabled: true
+    tags: [endpoint, hr]
+    expected_services:
+      - {name: msrpc, port: 135, proto: tcp, product: microsoft-rpc}
+      - {name: smb, port: 445, proto: tcp, product: microsoft-ds}
+    identity_backend: ldap
+    share_host: false
+
+  - id: ws-fin01
+    hostname: WS-FIN01
+    fqdn: ws-fin01.sorp.lab
+    ip: 10.10.20.32
+    os: windows_11
+    roles: [workstation]
+    enabled: true
+    tags: [endpoint, finance]
+    expected_services:
+      - {name: msrpc, port: 135, proto: tcp, product: microsoft-rpc}
+      - {name: smb, port: 445, proto: tcp, product: microsoft-ds}
+    identity_backend: ldap
+    share_host: false
+
+  - id: ws-sales01
+    hostname: WS-SALES01
+    fqdn: ws-sales01.sorp.lab
+    ip: 10.10.20.33
+    os: windows_11
+    roles: [workstation]
+    enabled: true
+    tags: [endpoint, sales]
+    expected_services:
+      - {name: msrpc, port: 135, proto: tcp, product: microsoft-rpc}
+      - {name: smb, port: 445, proto: tcp, product: microsoft-ds}
+    identity_backend: ldap
+    share_host: false
+
+  - id: ws-it01
+    hostname: WS-IT01
+    fqdn: ws-it01.sorp.lab
+    ip: 10.10.20.34
+    os: windows_11
+    roles: [workstation]
+    enabled: true
+    tags: [endpoint, it]
+    expected_services:
+      - {name: msrpc, port: 135, proto: tcp, product: microsoft-rpc}
+      - {name: smb, port: 445, proto: tcp, product: microsoft-ds}
+    identity_backend: ldap
+    share_host: false
+
+  - id: ws-cons01
+    hostname: WS-CONS01
+    fqdn: ws-cons01.sorp.lab
+    ip: 10.10.20.50
+    os: kali_linux
+    roles: [agent_host]
+    enabled: false
+    tags: [agent, out_of_scope_for_scanning]
+    expected_services: []
+    identity_backend: none
+    share_host: false
