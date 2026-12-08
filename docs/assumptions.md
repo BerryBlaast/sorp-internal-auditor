@@ -53,3 +53,12 @@ invalidated, the affected phases are listed so the blast radius is explicit.
 - No bulk printing or driver interaction.
 - No NFS scoring while deferred.
 - No real personal or financial data anywhere in the lab.
+
+## F. Gate-1 corrections (frozen decisions)
+
+| ID | Decision | Source |
+|---|---|---|
+| A25 | Catalog is **18 total: 16 live + 2 deferred**. Phase 5 access denominator = **15**; MC-08 is hardening-only and excluded from access scoring | C2 / C3 |
+| A26 | `docs/experiment.md` (Phase 5) must copy the frozen denominator clause from `docs/misconfig_catalog.md` verbatim | C2 |
+| A27 | `config/lab.ini` stays **tracked** (no secrets). The Phase 1 `.gitignore` ignores `runs/`, `*.local.ini`, `.env*`, and credential files — never `config/lab.ini` | Minor |
+| A28 | `fs01.public` intended access is `list,read` for all staff; `Everyone:FC` is a genuine fault (MC-05), not a false positive | Minor |

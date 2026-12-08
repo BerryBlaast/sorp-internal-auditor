@@ -151,6 +151,8 @@ resources:
     path: 'D:\Shares\Public'
     unc: '\\FS01\Public'
     sensitivity: low
+    # Intended: read-only for every staff subject (grants below). Observed
+    # Everyone:Full Control is therefore a genuine violation (MC-05), not a false positive.
     catalog_ids: [MC-05]
 
   - id: fs01.engagement
