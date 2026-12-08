@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<nmaprun scanner="nmap" args="nmap -sS -Pn -oX - -p 139,445,631 --script smb2-security-mode 10.10.20.21" start="1765180820" version="7.94" xmloutputversion="1.05">
+<host starttime="1765180821" endtime="1765180830">
+<status state="up" reason="arp-response" reason_ttl="0"/>
+<address addr="10.10.20.21" addrtype="ipv4"/>
+<hostnames>
+<hostname name="lnx01.sorp.lab" type="PTR"/>
+</hostnames>
+<ports>
+<port protocol="tcp" portid="139">
+<state state="open" reason="syn-ack" reason_ttl="64"/>
+<service name="netbios-ssn" product="Samba netbios-ssn" ostype="Linux" method="probed" conf="10"/>
+</port>
+<port protocol="tcp" portid="445">
+<state state="open" reason="syn-ack" reason_ttl="64"/>
+<service name="microsoft-ds" product="Samba smbd 4.15.13" ostype="Linux" method="probed" conf="10"/>
+<script id="smb2-security-mode" output="&#xa;  3.1.1:&#xa;    Message signing enabled but not required">
+<table key="3.1.1">
+<elem key="Message signing enabled but not required">true</elem>
+</table>
+</script>
+</port>
+<port protocol="tcp" portid="631">
+<state state="open" reason="syn-ack" reason_ttl="64"/>
+<service name="ipp" product="CUPS 2.4" ostype="Linux" method="probed" conf="10"/>
+</port>
+</ports>
+</host>
+<runstats>
+<finished time="1765180831" summary="Nmap done" elapsed="11.02" exit="success"/>
+<hosts up="1" down="0" total="1"/>
+</runstats>
+</nmaprun>

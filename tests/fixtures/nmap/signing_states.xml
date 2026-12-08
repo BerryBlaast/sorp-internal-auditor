@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<nmaprun scanner="nmap" args="nmap -sS -Pn -oX - -p 445 --script smb2-security-mode 10.10.20.20 10.10.20.21 10.10.20.22 10.10.20.23" start="1765180880" version="7.94" xmloutputversion="1.05">
+<host starttime="1765180881" endtime="1765180883">
+<status state="up" reason="arp-response" reason_ttl="0"/>
+<address addr="10.10.20.20" addrtype="ipv4"/>
+<ports>
+<port protocol="tcp" portid="445">
+<state state="open" reason="syn-ack" reason_ttl="128"/>
+<service name="microsoft-ds" product="Microsoft Windows SMB" method="probed" conf="10"/>
+</port>
+</ports>
+<hostscript>
+<script id="smb2-security-mode" output="&#xa;  2.02:&#xa;    Message signing enabled and required"/>
+</hostscript>
+</host>
+<host starttime="1765180884" endtime="1765180886">
+<status state="up" reason="arp-response" reason_ttl="0"/>
+<address addr="10.10.20.21" addrtype="ipv4"/>
+<ports>
+<port protocol="tcp" portid="445">
+<state state="open" reason="syn-ack" reason_ttl="64"/>
+<service name="microsoft-ds" product="Samba smbd 4.15.13" method="probed" conf="10"/>
+<script id="smb2-security-mode" output="&#xa;  3.1.1:&#xa;    Message signing enabled but not required"/>
+</port>
+</ports>
+</host>
+<host starttime="1765180887" endtime="1765180889">
+<status state="up" reason="arp-response" reason_ttl="0"/>
+<address addr="10.10.20.22" addrtype="ipv4"/>
+<ports>
+<port protocol="tcp" portid="445">
+<state state="open" reason="syn-ack" reason_ttl="128"/>
+<service name="microsoft-ds" product="Microsoft Windows SMB" method="probed" conf="10"/>
+</port>
+</ports>
+<hostscript>
+<script id="smb2-security-mode" output="&#xa;  2.02:&#xa;    Message signing disabled"/>
+</hostscript>
+</host>
+<host starttime="1765180890" endtime="1765180892">
+<status state="up" reason="arp-response" reason_ttl="0"/>
+<address addr="10.10.20.23" addrtype="ipv4"/>
+<ports>
+<port protocol="tcp" portid="445">
+<state state="open" reason="syn-ack" reason_ttl="128"/>
+<service name="microsoft-ds" product="Microsoft Windows SMB" method="probed" conf="10"/>
+</port>
+</ports>
+</host>
+<runstats>
+<finished time="1765180893" summary="Nmap done" elapsed="13.02" exit="success"/>
+<hosts up="4" down="0" total="4"/>
+</runstats>
+</nmaprun>

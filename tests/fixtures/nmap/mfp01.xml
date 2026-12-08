@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<nmaprun scanner="nmap" args="nmap -sS -Pn -oX - -p 80,631,9100 10.10.20.60" start="1765180840" version="7.94" xmloutputversion="1.05">
+<host starttime="1765180841" endtime="1765180844">
+<status state="up" reason="arp-response" reason_ttl="0"/>
+<address addr="10.10.20.60" addrtype="ipv4"/>
+<hostnames>
+<hostname name="mfp01.sorp.lab" type="PTR"/>
+</hostnames>
+<ports>
+<port protocol="tcp" portid="80">
+<state state="open" reason="syn-ack" reason_ttl="64"/>
+<service name="http" product="Embedded HTTP config" method="probed" conf="10"/>
+</port>
+<port protocol="tcp" portid="631">
+<state state="open" reason="syn-ack" reason_ttl="64"/>
+<service name="ipp" product="IPP printer" method="probed" conf="10"/>
+</port>
+<port protocol="tcp" portid="9100">
+<state state="open" reason="syn-ack" reason_ttl="64"/>
+<service name="jetdirect" product="RAW print" method="probed" conf="10"/>
+</port>
+</ports>
+</host>
+<runstats>
+<finished time="1765180845" summary="Nmap done" elapsed="5.02" exit="success"/>
+<hosts up="1" down="0" total="1"/>
+</runstats>
+</nmaprun>

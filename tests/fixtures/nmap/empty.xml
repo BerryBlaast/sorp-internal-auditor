@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<nmaprun scanner="nmap" args="nmap -sn -oX - 10.10.20.0/24" start="1765180860" version="7.94" xmloutputversion="1.05">
+<runstats>
+<finished time="1765180861" summary="Nmap done" elapsed="1.02" exit="success"/>
+<hosts up="0" down="0" total="0"/>
+</runstats>
+</nmaprun>
