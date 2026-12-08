@@ -62,3 +62,15 @@ invalidated, the affected phases are listed so the blast radius is explicit.
 | A26 | `docs/experiment.md` (Phase 5) must copy the frozen denominator clause from `docs/misconfig_catalog.md` verbatim | C2 |
 | A27 | `config/lab.ini` stays **tracked** (no secrets). The Phase 1 `.gitignore` ignores `runs/`, `*.local.ini`, `.env*`, and credential files — never `config/lab.ini` | Minor |
 | A28 | `fs01.public` intended access is `list,read` for all staff; `Everyone:FC` is a genuine fault (MC-05), not a false positive | Minor |
+
+## G. Phase 1 gate decisions (frozen)
+
+| ID | Decision | Source |
+|---|---|---|
+| A29 | `impacket` is a **Phase 1 runtime dependency**, used only for unauthenticated SMB negotiate (`negotiateSession`/`getDialect`). No login/credential API may exist in `sorp/discovery/`; enforced by an AST test | Q2(b) |
+| A30 | Cross-run cache reuse permitted when `targets.yaml` hash + port set + nmap args + nmap version match. Phase 5 time-to-find **excludes** cached runs and annotates `cache=hit`; cached samples are never silently averaged in | Q3 |
+| A31 | Tree amendment approved: `sorp/config.py` and `sorp/runtime.py`. Rule: **max 2 file deviations per phase**, requested at the gate and recorded here; not a standing license | Q5 |
+| A32 | Host semantics: `status ∈ {up,down,unknown}`, `discovery_method ∈ {arp,icmp,tcp-pn,syn-pn,unreachable}`, `reachable_ports:int`. Any `*-pn` method with `reachable_ports == 0` ⇒ `status=unknown` (no phantom hosts) | Q4 |
+| A33 | SMB signing evidence = nmap `smb2-security-mode` + unauthenticated impacket negotiate. Probe timeout/refused/no-SMB ⇒ `smb_signing="unknown"` with no exception. Field lives on `Service`, not `Host` | Q2 / F3 |
+| A34 | nmap is invoked directly (`-oX -`, stdlib `ElementTree`); `-sS` when root, `-sT` otherwise; `python-nmap` is not used | Q1 |
+| A35 | `sorp/discovery/signing.py` accepted as a split of signing responsibility out of `classify.py`, driven by the F2 test requirement. Phase 1 deviation count = **3** (`config.py`, `runtime.py`, `signing.py`); exception is Phase 1 only | Gate |
