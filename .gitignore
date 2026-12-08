@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Secrets — never commit
+.env
+.env.*
+*.local.ini
+creds*
+secrets*
+*.pem
+*.key
+
+# Run artifacts & evidence
+runs/
+*.log
+*.pcap
+*.pcapng
+evidence/
+
+# Reports (regenerate; commit one sample only)
+report/output/
+!docs/sample_report.pdf
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
