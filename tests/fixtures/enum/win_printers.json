@@ -1,0 +1,28 @@
+{
+  "host_id": "fs01",
+  "recorded_from": "impacket rprn.hRpcOpenPrinter + RpcGetPrinter level 3 (reconstructed)",
+  "enumerator": "it.admin",
+  "printers": [
+    {
+      "name": "HR-Printer-01",
+      "share_name": "HR-Printer-01",
+      "port": "LPT1:",
+      "driver": "Generic / Text Only",
+      "acl_status": "ok",
+      "aces": [
+        {"sid": "S-1-1-0", "name": "Everyone", "mask": 983052, "type": "allow", "inherited": false, "inheritance": []}
+      ]
+    },
+    {
+      "name": "FIN-Printer-01",
+      "share_name": "FIN-Printer-01",
+      "port": "LPT1:",
+      "driver": "Generic / Text Only",
+      "acl_status": "unavailable",
+      "aces": []
+    }
+  ],
+  "ports": [
+    {"name": "LPT1:", "protocol": "raw", "port_number": 9100, "host_address": "10.10.20.20"}
+  ]
+}

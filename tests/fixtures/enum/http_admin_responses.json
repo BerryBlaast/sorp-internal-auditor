@@ -1,0 +1,33 @@
+{
+  "recorded_from": "stdlib http.client GET without credentials (reconstructed)",
+  "responses": [
+    {
+      "host_id": "lnx01",
+      "url": "http://10.10.20.21:631/admin/",
+      "path": "/admin/",
+      "status": 200,
+      "body_head": "<!DOCTYPE HTML><html><head><title>CUPS</title>"
+    },
+    {
+      "host_id": "lnx01",
+      "url": "http://10.10.20.21:631/printers/PRN-CUPS-01",
+      "path": "/printers/PRN-CUPS-01",
+      "status": 200,
+      "body_head": "<!DOCTYPE HTML><html><head><title>PRN-CUPS-01</title>"
+    },
+    {
+      "host_id": "mfp01",
+      "url": "http://10.10.20.60/",
+      "path": "/",
+      "status": 200,
+      "body_head": "<html><title>MFP01</title>"
+    },
+    {
+      "host_id": "mfp01",
+      "url": "http://10.10.20.60/admin/",
+      "path": "/admin/",
+      "status": 401,
+      "body_head": ""
+    }
+  ]
+}

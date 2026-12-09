@@ -1,0 +1,72 @@
+{
+  "host_id": "fs01",
+  "recorded_from": "impacket srvs.hNetrShareGetInfo level 502 (reconstructed)",
+  "enumerator": "it.admin",
+  "shares": [
+    {
+      "name": "HR_Shared",
+      "path": "D:\\Shares\\HR",
+      "remark": "HR shared",
+      "type": "disk",
+      "acl_status": "ok",
+      "aces": [
+        {"sid": "S-1-1-0", "name": "Everyone", "mask": 2032127, "type": "allow", "inherited": false, "inheritance": ["OI", "CI"]},
+        {"sid": "S-1-5-21-3177882233-1993457619-2753340714-1201", "name": "GG_HR_Staff", "mask": 1245631, "type": "allow", "inherited": false, "inheritance": ["OI", "CI"]}
+      ]
+    },
+    {
+      "name": "Finance_Shared",
+      "path": "D:\\Shares\\Finance",
+      "remark": "Finance shared",
+      "type": "disk",
+      "acl_status": "ok",
+      "aces": [
+        {"sid": "S-1-5-21-3177882233-1993457619-2753340714-1202", "name": "GG_Finance_Staff", "mask": 1245631, "type": "allow", "inherited": false, "inheritance": ["OI", "CI"]},
+        {"sid": "S-1-5-21-3177882233-1993457619-2753340714-512", "name": "Domain Admins", "mask": 2032127, "type": "allow", "inherited": false, "inheritance": ["OI", "CI"]}
+      ]
+    },
+    {
+      "name": "Sales_Shared",
+      "path": "D:\\Shares\\Sales",
+      "remark": "Sales shared",
+      "type": "disk",
+      "acl_status": "ok",
+      "aces": [
+        {"sid": "S-1-5-11", "name": "Authenticated Users", "mask": 1245631, "type": "allow", "inherited": false, "inheritance": ["OI", "CI"]},
+        {"sid": "S-1-5-21-3177882233-1993457619-2753340714-1203", "name": "GG_Sales_Staff", "mask": 1245631, "type": "allow", "inherited": false, "inheritance": ["OI", "CI"]}
+      ]
+    },
+    {
+      "name": "IT_Admin",
+      "path": "D:\\Shares\\IT",
+      "remark": "IT only",
+      "type": "disk",
+      "acl_status": "ok",
+      "aces": [
+        {"sid": "S-1-5-11", "name": "Authenticated Users", "mask": 1179817, "type": "allow", "inherited": false, "inheritance": []},
+        {"sid": "S-1-5-21-3177882233-1993457619-2753340714-1204", "name": "GG_IT_Admins", "mask": 1245631, "type": "allow", "inherited": false, "inheritance": ["OI", "CI"]},
+        {"sid": "S-1-5-21-3177882233-1993457619-2753340714-1999", "name": "", "mask": 2032127, "type": "allow", "inherited": false, "inheritance": ["OI", "CI"]}
+      ]
+    },
+    {
+      "name": "Public",
+      "path": "D:\\Shares\\Public",
+      "remark": "Public read-only intended",
+      "type": "disk",
+      "acl_status": "ok",
+      "aces": [
+        {"sid": "S-1-1-0", "name": "Everyone", "mask": 2032127, "type": "allow", "inherited": false, "inheritance": ["OI", "CI"]}
+      ]
+    },
+    {
+      "name": "Engagement",
+      "path": "D:\\Shares\\Engagement",
+      "remark": "Consultant drop",
+      "type": "disk",
+      "acl_status": "ok",
+      "aces": [
+        {"sid": "S-1-5-21-3177882233-1993457619-2753340714-1105", "name": "consultant", "mask": 1245631, "type": "allow", "inherited": false, "inheritance": ["OI", "CI"]}
+      ]
+    }
+  ]
+}
