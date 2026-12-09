@@ -1,17 +1,19 @@
 """Configuration loaders and validators.
 
-Loads ``config/targets.yaml`` (what exists) and ``config/lab.ini`` (how to run).
-No credentials are read here; secrets stay in environment variables (A29/A27).
+Loads ``config/targets.yaml`` (what exists), ``config/lab.ini`` (how to run), and
+``config/policy.yaml`` (intended access). Credential *values* are read only from the
+process environment; no secret is stored in a config file or artifact (A29/A40).
 """
 
 from __future__ import annotations
 
 import configparser
 import ipaddress
+import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, Mapping
 
 import yaml
 
@@ -273,3 +275,100 @@ def load_policy(path: str | Path) -> dict[str, Any]:
 def collect_ips(hosts: Iterable[TargetHost]) -> list[str]:
     """Return a stable, de-duplicated list of IPs."""
     return sorted({h.ip for h in hosts})
+
+
+# ---------------------------------------------------------------------------
+# Credentials (Phase 2) — environment only, never persisted or logged
+# ---------------------------------------------------------------------------
+
+DEFAULT_CRED_PREFIX = "SORP_CRED_"
+
+
+class CredentialError(RuntimeError):
+    """Raised when a required lab credential is missing from the environment."""
+
+
+@dataclass(frozen=True)
+class Credential:
+    """A resolved lab credential.
+
+    ``password`` is excluded from ``repr`` so an accidental log line cannot leak it.
+    """
+
+    subject: str
+    username: str
+    password: str = field(repr=False)
+    bind_dn: str | None = None
+    read_only: bool = False
+
+    def __repr__(self) -> str:  # pragma: no cover - trivial
+        return (
+            f"Credential(subject={self.subject!r}, username={self.username!r}, "
+            f"bind_dn={self.bind_dn!r}, read_only={self.read_only!r}, password=<redacted>)"
+        )
+
+
+def _env_name(account: dict[str, Any], prefix: str) -> str:
+    explicit = account.get("env")
+    if explicit:
+        return str(explicit)
+    slug = re.sub(r"[^A-Z0-9]+", "_", str(account.get("subject", "")).upper()).strip("_")
+    return f"{prefix}{slug}"
+
+
+def load_credentials(
+    targets: TargetsConfig,
+    *,
+    environ: Mapping[str, str] | None = None,
+    subjects: Iterable[str] | None = None,
+    strict: bool = True,
+) -> dict[str, Credential]:
+    """Resolve credentials for the requested subjects from the environment.
+
+    Only the *names* of missing environment variables are reported; values are never
+    included in exceptions or logs (A40 / C4).
+    """
+    env = os.environ if environ is None else environ
+    settings = (targets.raw or {}).get("credentials") or {}
+    prefix = str(settings.get("prefix") or DEFAULT_CRED_PREFIX)
+    wanted = set(subjects) if subjects is not None else None
+
+    resolved: dict[str, Credential] = {}
+    missing: list[str] = []
+    for account in settings.get("accounts", []):
+        if not isinstance(account, dict):
+            continue
+        subject = str(account.get("subject", ""))
+        if not subject or (wanted is not None and subject not in wanted):
+            continue
+        env_name = _env_name(account, prefix)
+        password = env.get(env_name)
+        if password is None:
+            missing.append(f"{subject} ({env_name})")
+            continue
+        resolved[subject] = Credential(
+            subject=subject,
+            username=str(account.get("username") or subject),
+            password=password,
+            bind_dn=account.get("bind_dn"),
+            read_only=bool(account.get("read_only", False)),
+        )
+
+    if missing and strict:
+        raise CredentialError(
+            "missing lab credential(s) in environment: " + ", ".join(sorted(missing))
+        )
+    return resolved
+
+
+def require_credential(
+    targets: TargetsConfig,
+    subject: str,
+    *,
+    environ: Mapping[str, str] | None = None,
+) -> Credential:
+    """Resolve exactly one credential or raise :class:`CredentialError`."""
+    creds = load_credentials(targets, environ=environ, subjects=[subject])
+    if subject not in creds:
+        raise CredentialError(f"credential for subject {subject!r} is not configured")
+    return creds[subject]

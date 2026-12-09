@@ -9,6 +9,7 @@ venv/
 # Secrets — never commit
 .env
 .env.*
+!.env.example
 *.local.ini
 creds*
 secrets*
