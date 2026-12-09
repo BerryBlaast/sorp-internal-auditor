@@ -75,19 +75,20 @@ Validation path is identical to production: parser → `signing_from_scripts()` 
 `Service.smb_signing`. If your nmap version emits a different dialect line, capture one
 real XML in the lab and diff it against the fixture; only the fixture should change.
 
-### A38 — port 139 provenance (resolved, pending one-line fix)
+### A38 — port 139 provenance (resolved)
 
 In `windows_fs01.xml` the `smb2-security-mode` block is **not** attached to port 139; it
 sits in `<hostscript>`. Port 139 has no `<script>` child. `classify.py` does **not** copy
-from port 445; the over-broad merge happens in `parser.py`, which applies host-level
-scripts to every port (`merged.setdefault(...)`) before calling `signing_from_scripts`.
-Consequence: both 139 and 445 currently report `required`, even though SMB2 signing
-semantics do not apply to SMB1/NetBIOS.
+from port 445; the over-broad merge was in `parser.py`, which applied host-level scripts
+to every port (`merged.setdefault(...)`) before calling `signing_from_scripts`.
+Consequence before the fix: both 139 and 445 reported `required`, even though SMB2
+signing semantics do not apply to SMB1/NetBIOS.
 
 Verdict: the fixture is faithful (nmap reports `smb2-security-mode` at host level); the
-parser merge is too broad. Fix scheduled with A36 calibration: apply host-level
-`smb2-security-mode` only to port 445, leave 139 `None` unless it has its own script.
-Tracked as A38 in `docs/assumptions.md`.
+parser merge was too broad. **Fixed** in `sorp/discovery/parser.py`: host-level
+`smb2-security-mode` is applied only when `port == 445`; 139 stays `None` unless it has
+its own script. Covered by `tests/test_discovery_parser.py` and
+`tests/test_discovery_service.py`. Tracked as A38 in `docs/assumptions.md`.
 
 ## 7. Commands
 

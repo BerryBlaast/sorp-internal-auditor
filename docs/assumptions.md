@@ -81,4 +81,11 @@ invalidated, the affected phases are listed so the blast radius is explicit.
 |---|---|---|
 | A36 | Real-nmap calibration is deferred until `fs01` exists. Phase 2 must still **write and document** `scripts/calibrate_nmap.sh` (capture live XML from fs01, diff against `tests/fixtures/nmap/*.xml`); execution is a post-lab-build step | **deferred / pending-lab** |
 | A37 | Live impacket negotiate validation is deferred until `fs01` exists. `docs/discovery.md` must list the exact API calls relied on (`SMBConnection`, `negotiateSession`, `getDialect`, `isSigningRequired`, `isSigningEnabled`) so validation is a 5-minute check | **deferred / pending-lab** |
-| A38 | Port-139 signing provenance: the fixture carries `smb2-security-mode` in `<hostscript>`, not on 139; `parser.py` merges host scripts into all ports. Fixture is correct, parser merge is over-broad. Fix: apply host-level SMB2 signing only to port 445 | **resolved-pending-fix** |
+| A38 | Port-139 signing provenance: the fixture carries `smb2-security-mode` in `<hostscript>`, not on 139; `parser.py` merged host scripts into all ports. Fixture is correct, parser merge was over-broad. Fixed: host-level SMB2 signing is applied only when `port == 445`; 139 now stays `None` unless it carries its own script | **resolved** |
+
+## I. Phase 2 gate decisions
+
+| ID | Decision | Source |
+|---|---|---|
+| A39 | Printer queue ACLs on impacket 0.13.1: `rprn.hRpcOpenPrinter` is available but no structured `hRpcGetPrinter`. Phase 2 attempts the read and records `acl_status="unavailable"` on failure; the run continues and the gap is listed in `summary.json#evidence_gaps`. MC-10 is therefore an explicit evidence gap in this build, never a silent pass | Q4 |
+| A40 | Credential variables use the **`SORP_CRED_*`** prefix, matching `config/targets.yaml#credentials` and `config/lab.ini#secrets`. `.env.example` is the only `.env*` file allowed by `.gitignore` (negation `!.env.example`); it contains names and blank values only, never a secret. Values are read only from the process environment | C3 |
