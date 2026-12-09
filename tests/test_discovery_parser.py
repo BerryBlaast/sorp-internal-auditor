@@ -24,6 +24,9 @@ def test_windows_fs01_parsed(nmap_fixture: Callable[[str], str]) -> None:
     assert smb[0].service_class == "smb"
     assert smb[0].smb_signing == "required"
     assert smb[0].signing_source == "nmap:smb2-security-mode"
+    # A38: the host-level SMB2 script must not be copied onto SMB1/NetBIOS (139).
+    smb1 = next(s for s in host.services if s.port == 139)
+    assert smb1.smb_signing is None
 
 
 def test_samba_fixture_uses_port_script(nmap_fixture: Callable[[str], str]) -> None:

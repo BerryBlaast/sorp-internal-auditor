@@ -119,8 +119,11 @@ def parse_nmap_xml(xml: str) -> list[Host]:
 
                 scripts = _scripts(port_el)
                 merged = dict(scripts)
-                for script_id, output in host_scripts.items():
-                    merged.setdefault(script_id, output)
+                # A38: host-level ``smb2-security-mode`` describes SMB2/3 on 445.
+                # Applying it to 139 would falsely claim SMB1/NBT signing evidence.
+                if port == 445:
+                    for script_id, output in host_scripts.items():
+                        merged.setdefault(script_id, output)
 
                 service = Service(
                     host_id=host.id,
