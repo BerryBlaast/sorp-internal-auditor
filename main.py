@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
 """SORP CLI orchestrator.
 
-Phase 1 implements ``discover`` only. Every other verb exits 2 with an explicit
-"not implemented" message so scripts fail loudly instead of silently doing nothing.
+Phase 1 implements ``discover``; Phase 2 adds ``enumerate``. Every other verb exits 2
+with an explicit "not implemented" message so scripts fail loudly instead of silently
+doing nothing.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import sys
+from pathlib import Path
 
-from sorp.config import ConfigError, load_ini, load_targets
+from sorp.config import ConfigError, CredentialError, load_credentials, load_ini, load_policy, load_targets
 from sorp.discovery import DiscoveryService
 from sorp.discovery.nmap_runner import NmapError
+from sorp.enumeration import EnumerationError, EnumerationService
 from sorp.runtime import RunContext
 
 COMMANDS = (
@@ -26,7 +30,7 @@ COMMANDS = (
     "remediate",
     "run-all",
 )
-NOT_IMPLEMENTED = set(COMMANDS) - {"discover"}
+NOT_IMPLEMENTED = set(COMMANDS) - {"discover", "enumerate"}
 
 LOGGER = logging.getLogger("sorp")
 
@@ -41,8 +45,21 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     discover = sub.add_parser("discover", help="unauthenticated host/service discovery")
     discover.add_argument("--fresh", action="store_true", help="ignore the discovery cache")
+
+    enumerate_parser = sub.add_parser("enumerate", help="authenticated ACL and identity enumeration")
+    enumerate_parser.add_argument(
+        "--discovery-run",
+        default="",
+        help="run directory produced by discover (default: latest)",
+    )
+    enumerate_parser.add_argument(
+        "--enumerator",
+        default="it.admin",
+        help="policy subject used for authenticated reads (default: it.admin)",
+    )
+
     for name in NOT_IMPLEMENTED:
-        sub.add_parser(name, help="not implemented in Phase 1")
+        sub.add_parser(name, help="not implemented in this phase")
     return parser
 
 
@@ -65,6 +82,75 @@ def cmd_discover(args: argparse.Namespace) -> int:
     return 0
 
 
+def _latest_discovery_run(runs_root: str | Path) -> Path:
+    root = Path(runs_root)
+    candidates = sorted(
+        (p for p in root.glob("*") if (p / "discovery" / "hosts.json").exists()),
+        key=lambda p: p.name,
+    )
+    if not candidates:
+        raise EnumerationError(
+            f"no discovery run under {root}; run `python main.py discover` first"
+        )
+    return candidates[-1]
+
+
+def _open_run(runs_root: str | Path, directory: Path) -> RunContext:
+    meta_path = directory / "meta.json"
+    if not meta_path.exists():
+        raise EnumerationError(f"run metadata not found: {meta_path}")
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise EnumerationError(f"cannot read run metadata {meta_path}: {exc}") from exc
+    return RunContext(
+        root=Path(runs_root),
+        run_id=str(meta.get("run_id") or directory.name),
+        directory=directory,
+        meta=meta,
+    )
+
+
+def cmd_enumerate(args: argparse.Namespace) -> int:
+    targets = load_targets(args.targets)
+    lab = load_ini(args.ini)
+    policy_path = lab.get("paths", "policy", fallback="config/policy.yaml")
+    policy = load_policy(policy_path)
+
+    run_dir = Path(args.discovery_run) if args.discovery_run else _latest_discovery_run(args.runs_root)
+    ctx = _open_run(args.runs_root, run_dir)
+
+    # Phase 2 only reads ACLs (enumerator) and directory membership (svc_ldap).
+    # The remaining policy credentials belong to Phase 4's authenticated verification.
+    credentials = load_credentials(
+        targets, subjects=sorted({args.enumerator, "svc_ldap"})
+    )
+
+    service = EnumerationService(
+        targets,
+        lab,
+        ctx,
+        credentials,
+        policy,
+        enumerator_subject=args.enumerator,
+    )
+    summary = service.run()
+
+    counts = summary.get("counts", {})
+    print(f"run:     {ctx.directory}")
+    print(
+        "enum:    "
+        f"shares={counts.get('shares', 0)} "
+        f"ntfs={counts.get('ntfs_entries', 0)} "
+        f"subjects={counts.get('subjects', 0)} "
+        f"printers={counts.get('printers', 0)} "
+        f"http={counts.get('http_admin_responses', 0)}"
+    )
+    print(f"gaps:    {len(summary.get('evidence_gaps', []))}")
+    print(f"summary: {ctx.directory / 'enumeration' / 'summary.json'}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -82,8 +168,10 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     try:
-        return cmd_discover(args)
-    except (ConfigError, NmapError) as exc:
+        if args.command == "discover":
+            return cmd_discover(args)
+        return cmd_enumerate(args)
+    except (ConfigError, CredentialError, EnumerationError, NmapError) as exc:
         LOGGER.error("%s", exc)
         return 1
 
