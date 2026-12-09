@@ -74,3 +74,11 @@ invalidated, the affected phases are listed so the blast radius is explicit.
 | A33 | SMB signing evidence = nmap `smb2-security-mode` + unauthenticated impacket negotiate. Probe timeout/refused/no-SMB ⇒ `smb_signing="unknown"` with no exception. Field lives on `Service`, not `Host` | Q2 / F3 |
 | A34 | nmap is invoked directly (`-oX -`, stdlib `ElementTree`); `-sS` when root, `-sT` otherwise; `python-nmap` is not used | Q1 |
 | A35 | `sorp/discovery/signing.py` accepted as a split of signing responsibility out of `classify.py`, driven by the F2 test requirement. Phase 1 deviation count = **3** (`config.py`, `runtime.py`, `signing.py`); exception is Phase 1 only | Gate |
+
+## H. Phase 1 → Phase 2 carry-over
+
+| ID | Decision | Status |
+|---|---|---|
+| A36 | Real-nmap calibration is deferred until `fs01` exists. Phase 2 must still **write and document** `scripts/calibrate_nmap.sh` (capture live XML from fs01, diff against `tests/fixtures/nmap/*.xml`); execution is a post-lab-build step | **deferred / pending-lab** |
+| A37 | Live impacket negotiate validation is deferred until `fs01` exists. `docs/discovery.md` must list the exact API calls relied on (`SMBConnection`, `negotiateSession`, `getDialect`, `isSigningRequired`, `isSigningEnabled`) so validation is a 5-minute check | **deferred / pending-lab** |
+| A38 | Port-139 signing provenance: the fixture carries `smb2-security-mode` in `<hostscript>`, not on 139; `parser.py` merges host scripts into all ports. Fixture is correct, parser merge is over-broad. Fix: apply host-level SMB2 signing only to port 445 | **resolved-pending-fix** |
