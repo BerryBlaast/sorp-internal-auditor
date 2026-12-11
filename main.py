@@ -18,6 +18,11 @@ from sorp.config import ConfigError, CredentialError, load_credentials, load_ini
 from sorp.discovery import DiscoveryService
 from sorp.discovery.nmap_runner import NmapError
 from sorp.enumeration import EnumerationError, EnumerationService
+from sorp.perms import (
+    PermsError,
+    compute_policy_permissions,
+    load_enumeration_artifacts,
+)
 from sorp.runtime import KillSwitchError, RunContext, require_kill_switch
 
 COMMANDS = (
@@ -30,7 +35,7 @@ COMMANDS = (
     "remediate",
     "run-all",
 )
-NOT_IMPLEMENTED = set(COMMANDS) - {"discover", "enumerate"}
+NOT_IMPLEMENTED = set(COMMANDS) - {"discover", "enumerate", "perms"}
 
 LOGGER = logging.getLogger("sorp")
 
@@ -56,6 +61,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--enumerator",
         default="it.admin",
         help="policy subject used for authenticated reads (default: it.admin)",
+    )
+
+    perms_parser = sub.add_parser(
+        "perms", help="compute effective permissions from enumeration artifacts"
+    )
+    perms_parser.add_argument(
+        "--run-dir",
+        default="",
+        help="run directory containing enumeration artifacts (default: latest)",
     )
 
     for name in NOT_IMPLEMENTED:
@@ -153,6 +167,50 @@ def cmd_enumerate(args: argparse.Namespace) -> int:
     return 0
 
 
+def _latest_enum_run(runs_root: str | Path) -> Path:
+    root = Path(runs_root)
+    candidates = sorted(
+        (p for p in root.glob("*") if (p / "enumeration" / "identities.json").exists()),
+        key=lambda p: p.name,
+    )
+    if not candidates:
+        raise PermsError(
+            f"no enumeration run under {root}; run `python main.py enumerate` first"
+        )
+    return candidates[-1]
+
+
+def cmd_perms(args: argparse.Namespace) -> int:
+    # SN3: perms reads artifacts from disk. It opens no socket, so the network
+    # kill switch must NOT gate it. Only discover/enumerate/verify call it.
+    lab = load_ini(args.ini)
+    policy_path = lab.get("paths", "policy", fallback="config/policy.yaml")
+    policy = load_policy(policy_path)
+
+    run_dir = Path(args.run_dir) if args.run_dir else _latest_enum_run(args.runs_root)
+    ctx = _open_run(args.runs_root, run_dir)
+    enum_dir = lab.get("paths", "enum_dir", fallback="enumeration")
+    evidence = load_enumeration_artifacts(ctx.directory / enum_dir)
+    result = compute_policy_permissions(policy, evidence)
+
+    perms_file = lab.get("paths", "perms_file", fallback="perms/effective.json")
+    ctx.write_json(perms_file, result)
+    ctx.meta["perms"] = result["summary"]
+    ctx.write_meta()
+
+    summary = result["summary"]
+    print(f"run:     {ctx.directory}")
+    print(
+        "perms:   "
+        f"pairs={summary.get('pairs', 0)} "
+        f"gaps={summary.get('evidence_insufficient', 0)} "
+        f"subjects={len(summary.get('subjects', []))} "
+        f"resources={len(summary.get('resources', []))}"
+    )
+    print(f"output:  {ctx.directory / perms_file}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -172,8 +230,17 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "discover":
             return cmd_discover(args)
-        return cmd_enumerate(args)
-    except (ConfigError, CredentialError, EnumerationError, KillSwitchError, NmapError) as exc:
+        if args.command == "enumerate":
+            return cmd_enumerate(args)
+        return cmd_perms(args)
+    except (
+        ConfigError,
+        CredentialError,
+        EnumerationError,
+        KillSwitchError,
+        NmapError,
+        PermsError,
+    ) as exc:
         LOGGER.error("%s", exc)
         return 1
 

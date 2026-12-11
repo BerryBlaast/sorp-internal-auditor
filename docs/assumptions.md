@@ -99,3 +99,12 @@ documented but not implemented during Phase 1/2 (SN2). Fixed before Phase 3:
 `sorp.runtime.require_kill_switch()` raises `KillSwitchError` unless the variable is
 exactly `"0"`, and both `discover` and `enumerate` call it before loading targets,
 nmap, SMB, LDAP, or HTTP. Covered by `tests/test_runtime.py`.
+
+## K. Phase 3 gate decisions
+
+| ID | Decision | Source |
+|---|---|---|
+| A42 | Phase 3 is **APPROVED-AS-IN-PROGRESS**, not complete. The calculator is proven against reconstructed fixtures; R6 additionally requires one real ACL captured from `fs01` producing non-trivial output. No live fs01 was available, so real-ACL validation is deferred to Phase 4 entry | Gate Q5 / R6 |
+| A43 | **Resource ACL path disambiguation.** `fs01.sales_shared` and `fs01.sales_q4` share the SMB name `Sales_Shared` but target different NTFS paths. `resolve_resource_to_acl()` matches on `(host, share, normalised path suffix)` and emits `ambiguous_share` rather than guessing when no path disambiguates. `config/policy.yaml` already carried absolute `path` values for both sales resources (and Phase 2's `targets_from_resources()` relies on those absolute paths to build live NTFS read targets), so the policy data was **not** changed; `config/policy.schema.json` now validates absolute, share-relative, and POSIX path forms | Gate A43 |
+| A44 | **SN3:** `perms` reads only on-disk enumeration artifacts and opens no socket, so `cmd_perms()` must not call `require_kill_switch()`. The kill switch remains mandatory for `discover` and `enumerate` (and later `verify`) | Gate SN3 |
+| A45 | **Q4 inheritance override:** the ACE list is authoritative. An inherited ACE contributes whenever it is present; `inheritance_enabled` is recorded as DACL metadata in the result and never used to filter ACEs. A malformed fixture with inherited ACEs plus `inheritance_enabled=false` is a fixture bug, not a calculator branch | Gate Q4 |
