@@ -149,9 +149,13 @@ class RprnPrinterAclReader(PrinterAclReader):
             raise PrinterAclUnavailable(f"impacket unavailable: {exc}") from exc
 
         dce = session._rpc(r"\spoolss")
+        handle = None
         try:
             dce.bind(rprn.MSRPC_UUID_RPRN)
-            handle = rprn.hRpcOpenPrinter(dce, queue + "\x00")
+            host = getattr(session, "host", "")
+            printer_name = f"\\\\{host}\\{queue}\x00" if host and not queue.startswith("\\\\") else queue + "\x00"
+            opened = rprn.hRpcOpenPrinter(dce, printer_name)
+            handle = opened["pHandle"] if isinstance(opened, Mapping) and "pHandle" in opened else opened
             getter = getattr(rprn, "hRpcGetPrinter", None)
             if getter is None:
                 raise PrinterAclUnavailable(
@@ -165,6 +169,13 @@ class RprnPrinterAclReader(PrinterAclReader):
         except Exception as exc:  # pragma: no cover - live only
             raise PrinterAclUnavailable(f"spooler read failed: {type(exc).__name__}") from exc
         finally:
+            if handle is not None:
+                try:
+                    closer = getattr(rprn, "hRpcClosePrinter", None)
+                    if callable(closer):
+                        closer(dce, handle)
+                except Exception:  # pragma: no cover - defensive
+                    pass
             try:
                 dce.disconnect()
             except Exception:  # pragma: no cover - defensive

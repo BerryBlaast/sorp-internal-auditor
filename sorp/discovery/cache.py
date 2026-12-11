@@ -39,8 +39,8 @@ def compute_key(
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
 
 
-def fingerprint_targets(pairs: Sequence[tuple[str, str]]) -> str:
-    """Hash the effective ``(host_id, ip)`` set, sorted for stability."""
+def fingerprint_targets(pairs: Sequence[tuple[Any, ...]]) -> str:
+    """Hash the effective target descriptor set, sorted for stability."""
     encoded = json.dumps(sorted(pairs), sort_keys=True).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
 

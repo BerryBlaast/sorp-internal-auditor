@@ -190,9 +190,8 @@ def test_r2_mc01_share_open_ntfs_restricts(
     hr = _perm(policy, evidence, subjects, "hr.user", "fs01.hr_shared")
     fin = _perm(policy, evidence, subjects, "fin.user", "fs01.hr_shared")
 
-    # Share is Everyone:Full, but NTFS only grants HR groups.
-    assert {"list", "read", "write"} <= set(hr.effective_ops)
-    assert "delete" not in hr.effective_ops
+    # Share is Everyone:Full, but NTFS only grants HR groups Modify (0x1301BF).
+    assert {"list", "read", "write", "delete"} == set(hr.effective_ops)
     assert "manage" not in hr.effective_ops
     assert fin.effective_ops == []
 
@@ -471,7 +470,7 @@ def test_svc_ldap_computes_non_trivially_on_core_share(
 
     result = _perm(policy, evidence, subjects, "svc_ldap", "fs01.public")
     assert result.evidence_insufficient is False
-    assert result.effective_ops == ["list", "read", "write"]
+    assert result.effective_ops == ["delete", "list", "read", "write"]
     assert {step.source for step in result.reason_chain} >= {
         "share",
         "ntfs",

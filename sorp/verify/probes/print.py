@@ -25,12 +25,15 @@ def _truncate(text: str) -> str:
     return text[:EVIDENCE_LIMIT] + f"\n[truncated {omitted} bytes at 1 MB evidence cap]\n"
 
 
-def probe_queue_properties(reader: PropertyReader | None) -> PrinterProbeOutcome:
+def probe_queue_properties(
+    reader: PropertyReader | None, *, op: str = "read"
+) -> PrinterProbeOutcome:
     """Read queue configuration. No state is changed."""
+    label = op.upper()
     if reader is None:
         return PrinterProbeOutcome(
             "error",
-            "[READ] no printer property reader configured\n",
+            f"[{label}] no printer property reader configured\n",
             error="no printer property reader configured",
         )
     try:
@@ -39,12 +42,12 @@ def probe_queue_properties(reader: PropertyReader | None) -> PrinterProbeOutcome
         kind = classify_transport_exception(exc)
         message = f"{type(exc).__name__}: {exc}"
         if kind == "deny":
-            return PrinterProbeOutcome("deny", _truncate(f"[READ] access denied\n{message}\n"))
+            return PrinterProbeOutcome("deny", _truncate(f"[{label}] access denied\n{message}\n"))
         return PrinterProbeOutcome(
-            "error", _truncate(f"[READ] probe error\n{message}\n"), error=message
+            "error", _truncate(f"[{label}] probe error\n{message}\n"), error=message
         )
     body = json.dumps(dict(properties), sort_keys=True, indent=2, ensure_ascii=False)
-    return PrinterProbeOutcome("allow", _truncate(f"[READ] queue properties\n{body}\n"))
+    return PrinterProbeOutcome("allow", _truncate(f"[{label}] queue properties\n{body}\n"))
 
 
 def not_probed(op: str) -> PrinterProbeOutcome:
@@ -80,7 +83,17 @@ def live_queue_property_reader(
 
             dce = session._rpc(r"\spoolss")
             dce.bind(rprn.MSRPC_UUID_RPRN)
-            handle = rprn.hRpcOpenPrinter(dce, queue + "\x00")
+            printer_name = (
+                f"\\\\{host}\\{queue}\x00"
+                if host and not queue.startswith("\\\\")
+                else queue + "\x00"
+            )
+            opened = rprn.hRpcOpenPrinter(dce, printer_name)
+            handle = (
+                opened["pHandle"]
+                if isinstance(opened, Mapping) and "pHandle" in opened
+                else opened
+            )
             getter = getattr(rprn, "hRpcGetPrinter", None)
             if getter is None:
                 raise RuntimeError("rprn GetPrinter is not exposed by this impacket build")
@@ -105,6 +118,10 @@ def live_queue_property_reader(
                     dce.disconnect()
                 except Exception:  # pragma: no cover - defensive
                     pass
+            try:
+                session.close()
+            except Exception:  # pragma: no cover - defensive
+                pass
 
     return read
 

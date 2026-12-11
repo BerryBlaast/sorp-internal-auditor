@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """SORP CLI orchestrator.
 
-Phase 1 implements ``discover``; Phase 2 adds ``enumerate``. Every other verb exits 2
-with an explicit "not implemented" message so scripts fail loudly instead of silently
-doing nothing.
+Implements ``discover`` (Phase 1), ``enumerate`` (Phase 2), ``perms`` (Phase 3),
+and ``verify`` (Phase 4). Unimplemented verbs exit 2 with an explicit message so
+scripts fail loudly instead of silently doing nothing.
 """
 
 from __future__ import annotations
@@ -244,9 +244,22 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
     run_dir = Path(args.run_dir) if args.run_dir else _latest_enum_run(args.runs_root)
     ctx = _open_run(args.runs_root, run_dir)
-    enum_dir = lab.get("paths", "enum_dir", fallback="enumeration")
-    evidence = load_enumeration_artifacts(ctx.directory / enum_dir)
-    permissions = compute_policy_permissions(policy, evidence)["permissions"]
+    perms_file = lab.get("paths", "perms_file", fallback="perms/effective.json")
+    perms_path = ctx.directory / perms_file
+    if perms_path.exists():
+        try:
+            perms_payload = json.loads(perms_path.read_text(encoding="utf-8"))
+            permissions = perms_payload["permissions"]
+        except Exception as exc:
+            raise VerifyError(f"cannot read permissions artifact {perms_path}: {exc}") from exc
+    else:
+        enum_dir = lab.get("paths", "enum_dir", fallback="enumeration")
+        evidence = load_enumeration_artifacts(ctx.directory / enum_dir)
+        permissions = compute_policy_permissions(policy, evidence)["permissions"]
+
+    def _resolve_host(host_id: str) -> str:
+        target = targets.by_id(host_id)
+        return target.ip if target is not None else host_id
 
     subjects = sorted(
         {
@@ -282,12 +295,14 @@ def cmd_verify(args: argparse.Namespace) -> int:
         permissions=permissions,
         credentials=credentials,
         transport_factory=lambda host, share, credential: ImpacketSMBTransport(
-            host,
+            _resolve_host(host),
             share,
             credential,
             timeout=float(lab.get("verify", "op_timeout_s", fallback=20)),
         ),
-        property_reader_factory=live_queue_property_reader,
+        property_reader_factory=lambda host, queue, credential: live_queue_property_reader(
+            _resolve_host(host), queue, credential
+        ),
         run_dir=ctx.directory,
         settings=settings,
         share_roots=_share_roots(policy),
@@ -295,6 +310,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
     result = engine.run()
 
     counts = result.summary["counts"]
+    ctx.meta["verify"] = counts
+    ctx.write_meta()
     print(f"run:     {ctx.directory}")
     print(
         "verify:  "
@@ -325,8 +342,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command in NOT_IMPLEMENTED:
         print(
-            f"error: '{args.command}' is not implemented in Phase 1 "
-            f"(only: {', '.join(sorted(COMMANDS - NOT_IMPLEMENTED))})",
+            f"error: '{args.command}' is not implemented yet "
+            f"(available: {', '.join(sorted(COMMANDS - NOT_IMPLEMENTED))})",
             file=sys.stderr,
         )
         return 2

@@ -49,6 +49,20 @@ def _flag(connection: Any, method: str) -> bool | None:
         return None
 
 
+def _signing_enabled_from_connection(connection: Any) -> bool | None:
+    enabled = _flag(connection, "isSigningEnabled")
+    if enabled is not None:
+        return enabled
+    smb_srv = getattr(connection, "_SMBConnection", None)
+    conn_state = getattr(smb_srv, "_Connection", None) if smb_srv is not None else None
+    if isinstance(conn_state, dict) and "SecurityMode" in conn_state:
+        try:
+            return bool(int(conn_state["SecurityMode"]) & 0x01)
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
 def probe_signing(host: str, *, port: int = 445, timeout: float = 5.0) -> SigningProbeResult:
     """Negotiate SMB against ``host`` and return the signing state.
 
@@ -60,11 +74,13 @@ def probe_signing(host: str, *, port: int = 445, timeout: float = 5.0) -> Signin
 
     connection: Any = None
     try:
-        connection = SMBConnection(host, host, sess_port=port, timeout=timeout)
+        connection = SMBConnection(
+            host, host, sess_port=port, timeout=timeout, manualNegotiate=True
+        )
         connection.negotiateSession()
         dialect = _dialect_name(connection)
         required = _flag(connection, "isSigningRequired")
-        enabled = _flag(connection, "isSigningEnabled")
+        enabled = _signing_enabled_from_connection(connection)
         if required:
             state = "required"
         elif enabled:

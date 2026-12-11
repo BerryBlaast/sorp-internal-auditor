@@ -8,6 +8,7 @@ run leaves this package. Unresolvable SIDs are preserved, never dropped (MC-04).
 from __future__ import annotations
 
 import logging
+from collections import deque
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
@@ -34,7 +35,7 @@ class IdentityError(RuntimeError):
 
 def sid_to_str(binary: bytes) -> str:
     """Convert a binary SID (as returned by LDAP/SAMR) to canonical text."""
-    if not binary or len(binary) < 12:
+    if not binary or len(binary) < 8:
         raise IdentityError("binary SID is too short")
     revision = binary[0]
     count = binary[1]
@@ -84,9 +85,9 @@ def expand_group_sids(
         raise ValueError("max_depth must be >= 0")
 
     seen: set[str] = set()
-    frontier: list[tuple[str, int]] = [(sid, 0) for sid in seeds]
+    frontier: deque[tuple[str, int]] = deque((sid, 0) for sid in seeds)
     while frontier:
-        sid, depth = frontier.pop()
+        sid, depth = frontier.popleft()
         if sid in seen:
             continue
         seen.add(sid)
@@ -193,10 +194,11 @@ class LdapIdentitySource:
             raise IdentityError(f"ldap3 unavailable: {exc}") from exc
 
         server = ldap3.Server(self.server, port=self.port, get_info=ldap3.NONE)
+        bind_user = getattr(credential, "bind_dn", None) or credential.username
         try:
             connection = ldap3.Connection(
                 server,
-                user=credential.username,
+                user=bind_user,
                 password=credential.password,
                 authentication=ldap3.SIMPLE,
                 receive_timeout=self.timeout,
@@ -227,12 +229,13 @@ class LdapIdentitySource:
         entries = self._paged_search(
             connection,
             ldap3,
-            "(&(|(objectClass=user)(objectClass=group))(objectSid=*))",
+            "(&(|(&(objectClass=user)(!(objectClass=computer)))(objectClass=group))(objectSid=*))",
             [
                 "sAMAccountName",
                 "objectSid",
                 "displayName",
                 "member",
+                "primaryGroupID",
                 "distinguishedName",
                 "objectClass",
             ],
@@ -260,14 +263,19 @@ class LdapIdentitySource:
                         "members": list(attrs.get("member") or []),
                     }
                 )
-            elif "user" in classes:
+            elif "user" in classes and "computer" not in classes:
+                direct_groups: list[str] = []
+                primary_gid = _first_str(attrs.get("primaryGroupID"))
+                if primary_gid and "-" in sid:
+                    domain_prefix = sid.rsplit("-", 1)[0]
+                    direct_groups.append(f"{domain_prefix}-{primary_gid}")
                 users.append(
                     {
                         "id": name,
                         "sid": sid,
                         "name": _first_str(attrs.get("displayName")) or name,
                         "kind": "user",
-                        "groups": [],
+                        "groups": direct_groups,
                     }
                 )
 
@@ -342,8 +350,12 @@ class SamrIdentitySource:
         connection = None
         dce = None
         try:
+            username = str(credential.username)
+            domain = ""
+            if "\\" in username:
+                domain, username = username.split("\\", 1)
             connection = SMBConnection(self.server, self.server, sess_port=445, timeout=self.timeout)
-            connection.login(credential.username, credential.password, credential.username.split("\\")[0] if "\\" in credential.username else "")
+            connection.login(username, credential.password, domain)
             rpc = transport.SMBTransport(self.server, 445, r"\samr", smb_connection=connection)
             dce = rpc.get_dce_rpc()
             dce.connect()
@@ -407,6 +419,7 @@ class SamrIdentitySource:
         for item in response["Buffer"]["Buffer"]:
             sid = samr.hSamrRidToSid(dce, domain_handle, item["RelativeId"])["Sid"]
             members: list[str] = []
+            group_handle = None
             try:
                 group_handle = samr.hSamrOpenGroup(dce, domain_handle, groupId=item["RelativeId"])["GroupHandle"]
                 membership = samr.hSamrGetMembersInGroup(dce, group_handle)["Members"]["Members"]
@@ -415,6 +428,41 @@ class SamrIdentitySource:
                     members.append(_sid_or_empty(member_sid))
             except Exception:  # pragma: no cover - live only
                 members = []
+            finally:
+                if group_handle is not None:
+                    try:
+                        samr.hSamrCloseHandle(dce, group_handle)
+                    except Exception:  # pragma: no cover - defensive
+                        pass
+            groups.append(
+                {
+                    "sid": _sid_or_empty(sid),
+                    "name": str(item["Name"]).rstrip("\x00"),
+                    "members": sorted(m for m in members if m),
+                }
+            )
+        # Also enumerate Domain Local groups (aliases) so DL_* groups are captured.
+        try:
+            aliases = samr.hSamrEnumerateAliasesInDomain(dce, domain_handle)["Buffer"]["Buffer"]
+        except Exception:  # pragma: no cover - live only
+            aliases = []
+        for item in aliases:
+            sid = samr.hSamrRidToSid(dce, domain_handle, item["RelativeId"])["Sid"]
+            members = []
+            alias_handle = None
+            try:
+                alias_handle = samr.hSamrOpenAlias(dce, domain_handle, aliasId=item["RelativeId"])["AliasHandle"]
+                membership = samr.hSamrGetMembersInAlias(dce, alias_handle)["Members"]["Sids"]
+                for entry in membership:
+                    members.append(_sid_or_empty(entry["SidPointer"]))
+            except Exception:  # pragma: no cover - live only
+                members = []
+            finally:
+                if alias_handle is not None:
+                    try:
+                        samr.hSamrCloseHandle(dce, alias_handle)
+                    except Exception:  # pragma: no cover - defensive
+                        pass
             groups.append(
                 {
                     "sid": _sid_or_empty(sid),

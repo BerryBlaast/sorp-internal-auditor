@@ -328,7 +328,7 @@ class EnumerationService:
                 session,
                 queues,
                 host_id=host_id,
-                interfaces=sorted(services),
+                interfaces=sorted(services & {80, 445, 631, 9100}),
                 catalog_ids=catalog_ids,
             )
             self._printers.extend(printers)
@@ -444,9 +444,10 @@ class EnumerationService:
                 for observation in sorted(self._http, key=lambda o: (o.host_id, o.url, o.path))
             ],
         }
+        nfs_live = self.lab.getboolean("enumeration", "nfs_live", fallback=False)
         nfs_payload = {
             **common,
-            "status": "deferred",
+            "status": "unverified" if nfs_live else "deferred",
             "exports": [export.to_dict() for export in sorted(self._nfs, key=lambda e: (e.host_id, e.path))],
         }
 

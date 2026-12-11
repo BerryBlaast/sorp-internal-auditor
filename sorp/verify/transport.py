@@ -108,6 +108,7 @@ class ImpacketSMBTransport:
         domain = ""
         if "\\" in username:
             domain, username = username.split("\\", 1)
+        connection: Any = None
         try:
             connection = SMBConnection(
                 self.host, self.host, sess_port=self.port, timeout=self.timeout
@@ -115,6 +116,11 @@ class ImpacketSMBTransport:
             connection.login(username, self.credential.password, domain)
             tree_id = connection.connectTree(self.share)
         except Exception as exc:
+            if connection is not None:
+                try:
+                    connection.close()
+                except Exception:  # pragma: no cover - defensive
+                    pass
             raise _as_impacket_error(exc) from exc
         self._connection = connection
         self._tree_id = tree_id
@@ -161,18 +167,12 @@ class ImpacketSMBTransport:
 
     def read_file(self, path: str) -> bytes:
         connection = self._require()
-        handle = None
+        buf = io.BytesIO()
         try:
-            handle = connection.getFile(self.share, self._normalize(path))
-            return bytes(handle.read())
+            connection.getFile(self.share, self._normalize(path), buf.write)
+            return buf.getvalue()
         except Exception as exc:
             raise _as_impacket_error(exc) from exc
-        finally:
-            if handle is not None:
-                try:
-                    handle.close()
-                except Exception:  # pragma: no cover - defensive
-                    pass
 
     def write_file(self, path: str, data: bytes) -> None:
         connection = self._require()

@@ -99,16 +99,17 @@ does **not** re-flatten:
 
 ## 5. Mask decomposition
 
-Composite masks are decomposed before per-bit matching. Exact composites take
-precedence, which is why `SHARE_CHANGE` does not accidentally emit `delete`.
+Composite masks are decomposed before per-bit matching. In Windows,
+`SHARE_CHANGE` / NTFS `Modify` (`0x1301BF`) includes `DELETE` (`0x10000`) and
+grants list, read, write, and delete.
 
 | Mask | Operations |
 |---|---|
 | `0x1F01FF` `FILE_ALL_ACCESS` / `SHARE_FULL` | list, read, write, delete, manage |
-| `0x1301BF` `SHARE_CHANGE` | list, read, write |
+| `0x1301BF` `SHARE_CHANGE` / NTFS `Modify` | list, read, write, delete |
 | `0x120089` `SHARE_READ` / `FILE_GENERIC_READ` | list, read |
 | `0x120116` `FILE_GENERIC_WRITE` | write |
-| `0x1200A0` `FILE_GENERIC_EXECUTE` | read (no `execute` op in the vocabulary) |
+| `0x1200A0` `FILE_GENERIC_EXECUTE` | (none; `FILE_READ_DATA` unset) |
 | `0xF000C` printer all access | print, manage, delete |
 
 Per-bit fallback:

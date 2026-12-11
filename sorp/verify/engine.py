@@ -98,10 +98,19 @@ class VerificationEngine:
 
     def _evidence_text(self, obs_id: str, text: str) -> str:
         rel_dir = self.settings.evidence_dir_template.format(obs_id=obs_id)
-        target = self.run_dir / rel_dir / "evidence.txt"
-        target.parent.mkdir(parents=True, exist_ok=True)
+        base = self.run_dir / rel_dir
+        base.mkdir(parents=True, exist_ok=True)
+        filename = "evidence.txt"
+        target = base / filename
+        # Never overwrite prior evidence on re-runs (append-only observations.jsonl).
+        if target.exists():
+            attempt = 2
+            while (base / f"evidence-{attempt}.txt").exists():
+                attempt += 1
+            filename = f"evidence-{attempt}.txt"
+            target = base / filename
         target.write_text(text, encoding="utf-8")
-        return f"{rel_dir}/evidence.txt"
+        return f"{rel_dir}/{filename}"
 
     def _add(
         self,
@@ -166,22 +175,29 @@ class VerificationEngine:
             return "auth_gap"
         return None
 
-    def _canary_path(self, op: str, subject: str) -> str:
-        name = canary_name(
-            self.settings.canary_prefix, self.settings.run_id, subject, op
-        )
-        return sandbox_path(self.settings.sandbox_dir, self.settings.write_subdir, name)
-
-    def _read_canary_path(self, resource: Mapping[str, Any]) -> str:
+    def _relative_subpath(self, resource: Mapping[str, Any]) -> str:
         share = str(resource.get("share") or "")
-        full = str(resource.get("path") or "")
+        full = str(resource.get("path") or "").replace("/", "\\").rstrip("\\")
         root = str(self.share_roots.get(share) or "")
         if not root:
             root = str(self._derived_share_roots().get(share) or "")
+        root = root.replace("/", "\\").rstrip("\\")
+        full_l = full.lower()
+        root_l = root.lower()
         relative = ""
-        if root and full.lower().startswith(root.lower()):
+        if root and (full_l == root_l or full_l.startswith(root_l + "\\")):
             relative = full[len(root) :]
-        relative = relative.replace("/", "\\").strip("\\")
+        return relative.strip("\\")
+
+    def _canary_path(self, op: str, subject: str, *, subpath: str = "") -> str:
+        name = canary_name(
+            self.settings.canary_prefix, self.settings.run_id, subject, op
+        )
+        prefix = f"{subpath}\\{self.settings.sandbox_dir}" if subpath else self.settings.sandbox_dir
+        return sandbox_path(prefix, self.settings.write_subdir, name)
+
+    def _read_canary_path(self, resource: Mapping[str, Any]) -> str:
+        relative = self._relative_subpath(resource)
         if relative:
             return f"\\{relative}\\read-canary.txt"
         return "\\read-canary.txt"
@@ -228,10 +244,9 @@ class VerificationEngine:
         tracker: CanaryTracker,
         token: bytes,
     ) -> ProbeOutcome:
-        written = probe_write(transport, path, token)
+        written = probe_write(transport, path, token, tracker=tracker)
         if written.observed != "allow":
             return written
-        tracker.track(transport, path)
         deleted = probe_delete(transport, path)
         if deleted.observed == "allow":
             tracker.forget(path)
@@ -318,52 +333,55 @@ class VerificationEngine:
         share = str(resource.get("share") or "")
         credential = self.credentials.get(subject)
         transport = self.transport_factory(host, share, credential)
-        tracker = CanaryTracker()
+        subpath = self._relative_subpath(resource)
         try:
-            try:
-                transport.connect()
-            except Exception as exc:  # noqa: BLE001 - login/network failure is evidence
-                kind = classify_transport_exception(exc)
-                message = f"{type(exc).__name__}: {exc}"
-                for op in SMB_OPS:
-                    self._add(
-                        subject=subject,
-                        resource=resource_id,
-                        op=op,
-                        expected=self._expected_for(op, permission),
-                        observed=kind,
-                        catalog_ids=catalog_ids,
-                        evidence=f"[{op.upper()}] transport failure\n{message}\n",
-                        error=message if kind == "error" else None,
-                    )
-                return
+            with CanaryTracker() as tracker:
+                try:
+                    transport.connect()
+                except Exception as exc:  # noqa: BLE001 - login/network failure is evidence
+                    kind = classify_transport_exception(exc)
+                    message = f"{type(exc).__name__}: {exc}"
+                    for op in SMB_OPS:
+                        self._add(
+                            subject=subject,
+                            resource=resource_id,
+                            op=op,
+                            expected=self._expected_for(op, permission),
+                            observed=kind,
+                            catalog_ids=catalog_ids,
+                            evidence=f"[{op.upper()}] transport failure\n{message}\n",
+                            error=message if kind == "error" else None,
+                        )
+                    return
 
-            for op in SMB_OPS:
-                expected = self._expected_for(op, permission)
-                if op == "list":
-                    outcome = probe_list(transport)
-                elif op == "read":
-                    outcome = probe_read(transport, self._read_canary_path(resource))
-                elif op == "write":
-                    path = self._canary_path("write", subject)
-                    outcome = probe_write(transport, path, self._token(subject, resource_id))
-                    if outcome.observed == "allow":
-                        tracker.track(transport, path)
-                else:
-                    path = self._canary_path("delete", subject)
-                    outcome = self._probe_delete(
-                        transport, path, tracker, self._token(subject, resource_id)
+                for op in SMB_OPS:
+                    expected = self._expected_for(op, permission)
+                    if op == "list":
+                        outcome = probe_list(transport, subpath)
+                    elif op == "read":
+                        outcome = probe_read(transport, self._read_canary_path(resource))
+                    elif op == "write":
+                        path = self._canary_path("write", subject, subpath=subpath)
+                        outcome = probe_write(
+                            transport,
+                            path,
+                            self._token(subject, resource_id),
+                            tracker=tracker,
+                        )
+                    else:
+                        path = self._canary_path("delete", subject, subpath=subpath)
+                        outcome = self._probe_delete(
+                            transport, path, tracker, self._token(subject, resource_id)
+                        )
+                    self._outcome_observation(
+                        subject=subject,
+                        resource_id=resource_id,
+                        op=op,
+                        expected=expected,
+                        outcome=outcome,
+                        catalog_ids=catalog_ids,
                     )
-                self._outcome_observation(
-                    subject=subject,
-                    resource_id=resource_id,
-                    op=op,
-                    expected=expected,
-                    outcome=outcome,
-                    catalog_ids=catalog_ids,
-                )
         finally:
-            tracker.cleanup()
             transport.close()
 
     def _verify_printer(
@@ -382,6 +400,7 @@ class VerificationEngine:
             if self.property_reader_factory is not None
             else None
         )
+        cached_outcome: ProbeOutcome | None = None
         for op in PRINTER_OPS:
             expected = self._expected_for(op, permission)
             if op in _NOT_PROBED_OPS:
@@ -395,7 +414,17 @@ class VerificationEngine:
                     reason="not_probed",
                 )
                 continue
-            outcome = probe_queue_properties(reader)
+            if cached_outcome is None:
+                cached_outcome = probe_queue_properties(reader, op=op)
+                outcome = cached_outcome
+            else:
+                # Reuse the single RPC queue-property read with the current op label.
+                body = cached_outcome.evidence.split("]", 1)[-1] if "]" in cached_outcome.evidence else f" {cached_outcome.evidence}"
+                outcome = ProbeOutcome(
+                    cached_outcome.observed,
+                    f"[{op.upper()}]{body}",
+                    error=cached_outcome.error,
+                )
             self._outcome_observation(
                 subject=subject,
                 resource_id=resource_id,
@@ -446,13 +475,25 @@ class VerificationEngine:
             for observation in ordered:
                 handle.write(json.dumps(observation.to_dict(), sort_keys=True) + "\n")
 
-        rows = [
+        all_rows = [
             json.loads(line)
             for line in obs_path.read_text(encoding="utf-8").splitlines()
             if line.strip()
         ]
+        # Deduplicate by obs_id (latest wins) so summary.json does not double-count
+        # when verify is re-run into the same append-only observations.jsonl.
+        latest_by_id: dict[str, dict[str, Any]] = {}
+        for row in all_rows:
+            latest_by_id[str(row.get("obs_id") or "")] = row
+        rows = list(latest_by_id.values())
+        mismatches = [
+            row
+            for row in rows
+            if row.get("match") is False and row.get("observed") != "error"
+        ]
         counts = {
             "observations": len(rows),
+            "total_records": len(all_rows),
             "allow": sum(1 for row in rows if row.get("observed") == "allow"),
             "deny": sum(1 for row in rows if row.get("observed") == "deny"),
             "error": sum(1 for row in rows if row.get("observed") == "error"),
@@ -460,12 +501,11 @@ class VerificationEngine:
                 1 for row in rows if row.get("observed") == "not_verifiable"
             ),
             "match": sum(1 for row in rows if row.get("match") is True),
-            "mismatch": sum(1 for row in rows if row.get("match") is False),
+            "mismatch": len(mismatches),
             "not_probed": sum(1 for row in rows if row.get("reason") == "not_probed"),
         }
-        mismatches = [row for row in rows if row.get("match") is False]
         summary = {
-            "schema_version": 1,
+            "schema_version": "1.0",
             "phase4_status": "APPROVED-AS-IN-PROGRESS",
             "exit_gate": (
                 "A49: calibrate.py must run against real fs01 (+ lnx01 per A48) and "

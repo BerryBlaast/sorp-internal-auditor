@@ -336,7 +336,12 @@ def test_observations_file_is_append_only_across_runs(tmp_path: Path) -> None:
 
     second = engine.run()
     assert len(second.observations_path.read_text(encoding="utf-8").splitlines()) == 8
-    assert second.summary["counts"]["observations"] == 8
+    assert second.summary["counts"]["total_records"] == 8
+    assert second.summary["counts"]["observations"] == 4
+    # Re-runs preserve prior evidence files instead of overwriting them.
+    first_evidence = {obs.evidence_path for obs in first.observations}
+    second_evidence = {obs.evidence_path for obs in second.observations}
+    assert first_evidence.isdisjoint(second_evidence)
 
 
 def test_unknown_resource_is_a_configuration_error(tmp_path: Path) -> None:

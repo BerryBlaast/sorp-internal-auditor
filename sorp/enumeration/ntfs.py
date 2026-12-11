@@ -32,7 +32,9 @@ class NtfsTarget:
         """Path relative to the share root, as SMB expects (no leading slash)."""
         full = self.full_path.replace("/", "\\").rstrip("\\")
         root = self.share_path.replace("/", "\\").rstrip("\\")
-        if root and full.lower().startswith(root.lower()):
+        full_l = full.lower()
+        root_l = root.lower()
+        if root and (full_l == root_l or full_l.startswith(root_l + "\\")):
             return full[len(root) :].lstrip("\\")
         return ""
 
@@ -120,11 +122,28 @@ def targets_from_resources(
     acl_style: str = "ntfs",
 ) -> list[NtfsTarget]:
     """Build read targets from policy resources plus discovered share paths."""
-    share_paths = {s.name: s.path for s in shares}
+    share_list = list(shares)
+    resource_list = list(resources)
+    share_paths: dict[str, str] = {
+        s.name: s.path for s in share_list if s.path
+    }
+    # Fallback: if a share's 502 path was unavailable, infer root from shortest policy path.
+    for resource in resource_list:
+        if str(resource.get("host")) != host_id:
+            continue
+        share_name = str(resource.get("share") or "")
+        path = str(resource.get("path") or "")
+        if share_name and path and (
+            share_name not in share_paths or len(path) < len(share_paths[share_name])
+        ):
+            share_paths[share_name] = path
+
     targets: list[NtfsTarget] = []
     seen: set[tuple[str, str]] = set()
 
-    for share in shares:
+    for share in share_list:
+        if share.share_type != "disk":
+            continue
         key = (share.name, share.path)
         if key not in seen:
             seen.add(key)
@@ -138,7 +157,7 @@ def targets_from_resources(
                 )
             )
 
-    for resource in resources:
+    for resource in resource_list:
         if str(resource.get("host")) != host_id:
             continue
         share_name = resource.get("share")

@@ -44,18 +44,18 @@ FILE_GENERIC_READ = 0x120089
 FILE_GENERIC_WRITE = 0x120116
 FILE_GENERIC_EXECUTE = 0x1200A0
 
-#: Exact composite masks are decomposed before per-bit matching. Treating
-#: ``SHARE_CHANGE`` as a composite avoids emitting ``delete`` from its standard
-#: rights bits, which is how Windows presents the share Change grant.
+#: Exact composite masks are decomposed before per-bit matching. In Windows,
+#: ``SHARE_CHANGE`` / NTFS ``Modify`` (``0x1301BF``) includes ``DELETE`` (0x10000)
+#: and grants list, read, write, and delete.
 _FILE_COMPOSITES: dict[int, tuple[str, ...]] = {
     FILE_ALL_ACCESS: ("list", "read", "write", "delete", "manage"),
-    SHARE_CHANGE: ("list", "read", "write"),
+    SHARE_CHANGE: ("list", "read", "write", "delete"),
     SHARE_READ: ("list", "read"),
     FILE_GENERIC_READ: ("list", "read"),
     FILE_GENERIC_WRITE: ("write",),
-    # ``execute`` is not in the policy vocabulary; the mask's READ_CONTROL and
-    # FILE_READ_ATTRIBUTES bits still make it meaningful as ``read``.
-    FILE_GENERIC_EXECUTE: ("read",),
+    # ``execute`` is not in the policy vocabulary; FILE_GENERIC_EXECUTE does not
+    # grant file content read (FILE_READ_DATA is unset).
+    FILE_GENERIC_EXECUTE: (),
 }
 
 _FILE_BITS: dict[int, tuple[str, ...]] = {
@@ -63,14 +63,16 @@ _FILE_BITS: dict[int, tuple[str, ...]] = {
     0x00000002: ("write",),             # FILE_WRITE_DATA
     0x00000004: ("write",),             # FILE_APPEND_DATA
     0x00000040: ("delete",),            # FILE_DELETE_CHILD
-    0x00000080: ("read",),              # FILE_READ_ATTRIBUTES
     0x00010000: ("delete",),            # DELETE
-    0x00020000: ("read",),              # READ_CONTROL
     0x00040000: ("manage",),            # WRITE_DAC
+    0x00080000: ("manage",),            # WRITE_OWNER
+    0x10000000: ("list", "read", "write", "delete", "manage"),  # GENERIC_ALL
+    0x40000000: ("write",),             # GENERIC_WRITE
+    0x80000000: ("list", "read"),       # GENERIC_READ
 }
 
 #: Printer rights: PRINTER_ACCESS_USE is ``print``, PRINTER_ACCESS_ADMINISTER is
-#: ``manage``; WRITE_DAC also counts as manage (R8).
+#: ``manage``; WRITE_DAC / WRITE_OWNER also count as manage (R8).
 PRINTER_ALL_ACCESS = 0xF000C
 _PRINTER_COMPOSITES: dict[int, tuple[str, ...]] = {
     PRINTER_ALL_ACCESS: ("print", "manage", "delete"),
@@ -84,8 +86,13 @@ _PRINTER_BITS: dict[int, tuple[str, ...]] = {
     0x00000040: ("manage",),            # PRINTER_ACCESS_MANAGE_LIMITS
     0x00000080: ("read",),
     0x00010000: ("delete",),
-    0x00020000: ("read",),
-    0x00040000: ("manage",),
+    0x00020000: ("read",),              # READ_CONTROL (queue metadata)
+    0x00040000: ("manage",),            # WRITE_DAC
+    0x00080000: ("manage",),            # WRITE_OWNER
+    0x10000000: ("list", "read", "write", "delete", "manage", "print"),  # GENERIC_ALL
+    0x20000000: ("print",),             # GENERIC_EXECUTE
+    0x40000000: ("write",),             # GENERIC_WRITE
+    0x80000000: ("list", "read"),       # GENERIC_READ
 }
 
 
@@ -147,6 +154,9 @@ def _collect(
         if ace.sid not in subject_sids:
             continue
         if ace.access_type not in {"allow", "deny"}:
+            continue
+        # INHERIT_ONLY_ACE (IO) applies only to child objects, never to the object itself.
+        if "IO" in ace.inheritance:
             continue
         ops = {
             op for op in ops_for_mask(ace.mask, layer=layer) if op in vocabulary
@@ -400,7 +410,9 @@ def compute_policy_permissions(
     # Include identity group records so policy-declared group names can be checked
     # and names resolve, but evaluate only policy subjects.
     index = SubjectIndex.build(
-        [*evidence.subjects, *subjects], strict=strict_groups
+        [*evidence.subjects, *subjects],
+        strict=strict_groups,
+        policy_subject_ids=[subject.id for subject in subjects],
     )
 
     resources = _policy_resources(policy)
@@ -442,7 +454,7 @@ def compute_policy_permissions(
     gaps.extend(policy_group_gaps(policy, index))
 
     return {
-        "schema_version": 1,
+        "schema_version": "1.0",
         "lab_id": str(policy.get("lab_id") or ""),
         "policy_id": str(policy.get("policy_id") or ""),
         "phase3_status": "APPROVED-AS-IN-PROGRESS",

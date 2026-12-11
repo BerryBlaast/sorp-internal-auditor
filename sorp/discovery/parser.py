@@ -95,7 +95,7 @@ def parse_nmap_xml(xml: str) -> list[Host]:
             id=(hostname or ip).lower(),
             hostname=hostname,
             ip=ip,
-            status="up" if state == "up" else "down",
+            status=state if state in ("up", "down", "unknown") else "unknown",
             discovery_method=_REASON_METHOD.get(reason, "unreachable"),
         )
 

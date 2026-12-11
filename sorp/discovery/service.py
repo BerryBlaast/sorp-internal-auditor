@@ -57,15 +57,22 @@ class DiscoveryService:
 
     # -- public --------------------------------------------------------------
     def run(self) -> dict[str, Any]:
-        enabled = list(self.targets.enabled_hosts)
+        excluded = set(self.targets.exclude_ips)
+        enabled = [h for h in self.targets.enabled_hosts if h.ip not in excluded]
         skipped = [
             SkippedHost(id=h.id, hostname=h.hostname, ip=h.ip, reason="enabled=false")
             for h in self.targets.disabled_hosts
         ]
+        skipped.extend(
+            SkippedHost(id=h.id, hostname=h.hostname, ip=h.ip, reason="excluded_ip")
+            for h in self.targets.enabled_hosts
+            if h.ip in excluded
+        )
+        skipped.sort(key=lambda s: s.id)
         self.ctx.write_json("discovery/skipped.json", [s.to_dict() for s in skipped])
         self.ctx.meta["skipped"] = len(skipped)
         for host in skipped:
-            LOGGER.info("skip %s (%s): enabled=false", host.id, host.ip)
+            LOGGER.info("skip %s (%s): %s", host.id, host.ip, host.reason)
 
         if not enabled:
             LOGGER.warning("no enabled targets; writing empty inventory")
@@ -152,7 +159,7 @@ class DiscoveryService:
             for service in scanned.services:
                 service.host_id = target.id
                 host.add_service(service)
-            host.os = target.os or scanned.os
+            host.os = target.os if target.os and target.os != "unknown" else scanned.os
 
         if sweep is not None and sweep.status == "up":
             method = "arp" if sweep.discovery_method == "arp" else "icmp"
@@ -187,7 +194,21 @@ class DiscoveryService:
     # -- helpers -------------------------------------------------------------
     def _cache_key(self, enabled: Sequence[TargetHost]) -> str:
         version = self._nmap_version()
-        fingerprint = cache_mod.fingerprint_targets([(h.id, h.ip) for h in enabled])
+        fingerprint = cache_mod.fingerprint_targets(
+            [
+                (
+                    h.id,
+                    h.ip,
+                    h.hostname,
+                    h.os,
+                    tuple(sorted(h.roles)),
+                    tuple(sorted(h.tags)),
+                    h.identity_backend,
+                    h.share_host,
+                )
+                for h in enabled
+            ]
+        )
         flags = [
             nmap_runner.scan_type(self.privileged),
             "-Pn",

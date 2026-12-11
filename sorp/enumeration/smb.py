@@ -8,7 +8,7 @@ Approved surface: ``srvs.hNetrShareEnum`` / ``srvs.hNetrShareGetInfo`` and
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Iterable, Mapping
 
 from sorp.enumeration.identity import resolve_name
@@ -49,7 +49,7 @@ def normalize_share_type(value: Any) -> str:
         except ValueError:
             return "disk"
     try:
-        return SHARE_TYPES.get(int(value), "disk")
+        return SHARE_TYPES.get(int(value) & 0x0FFFFFFF, "disk")
     except (TypeError, ValueError):
         return "disk"
 
@@ -178,8 +178,21 @@ def parse_security_descriptor(
         raise SmbError(f"invalid security descriptor: {exc}") from exc
 
     dacl = descriptor["Dacl"]
-    if dacl is None:
-        return []
+    if not dacl:
+        # In Windows, a NULL DACL grants Everyone Full Control (unlike an empty DACL).
+        everyone_name = resolve_name("S-1-1-0", names) or "Everyone"
+        return [
+            Ace(
+                sid="S-1-1-0",
+                name=everyone_name,
+                mask=0x1F01FF,
+                access_type="allow",
+                inherited=False,
+                inheritance=[],
+                resolved=True,
+                source=f"{source}:null_dacl",
+            )
+        ]
 
     aces: list[Ace] = []
     try:
@@ -290,12 +303,21 @@ class LiveSmbSession:
                 try:
                     info = srvs.hNetrShareGetInfo(dce, name + "\x00", 502)
                     sd = info["InfoStruct"]["ShareInfo502"]["shi502_security_descriptor"]
+                    if isinstance(sd, (bytes, bytearray)):
+                        raw_sd = bytes(sd)
+                    elif isinstance(sd, list):
+                        raw_sd = b"".join(
+                            b if isinstance(b, (bytes, bytearray)) else bytes([int(b)])
+                            for b in sd
+                        )
+                    else:
+                        raw_sd = bytes(sd)
                     record["path"] = str(
                         info["InfoStruct"]["ShareInfo502"]["shi502_path"]
                     ).rstrip("\x00")
                     record["aces"] = [
                         _ace_to_mapping(a) for a in parse_security_descriptor(
-                            sd, source="srvsvc:share"
+                            raw_sd, source="srvsvc:share"
                         )
                     ]
                     record["acl_status"] = "ok"
@@ -313,19 +335,13 @@ class LiveSmbSession:
         """Read the DACL of a share path through ``queryInfo`` (never getFileSecurity)."""
         try:
             from impacket.smb3structs import (  # type: ignore[import-not-found]
+                DACL_SECURITY_INFORMATION,
                 FILE_DIRECTORY_FILE,
                 READ_CONTROL,
+                SMB2_0_INFO_SECURITY,
             )
         except Exception as exc:  # pragma: no cover - only without impacket
             raise SmbError(f"impacket unavailable: {exc}") from exc
-
-        # Q4: the security selector is named FileSecurityInformation in the project's
-        # surface contract; on impacket 0.13.1 the equivalent constant is the DACL
-        # security-information mask accepted by SMBConnection.queryInfo.
-        try:
-            from impacket.smb3structs import FileSecurityInformation  # type: ignore[attr-defined,import-not-found]
-        except Exception:
-            FileSecurityInformation = 0x00000004  # DACL_SECURITY_INFORMATION
 
         connection = self._connect()
         tree_id = connection.connectTree(share)
@@ -337,7 +353,19 @@ class LiveSmbSession:
                 desiredAccess=READ_CONTROL,
                 creationOption=FILE_DIRECTORY_FILE,
             )
-            return bytes(connection.queryInfo(tree_id, file_id, FileSecurityInformation))
+            get_server = getattr(connection, "getSMBServer", None)
+            if callable(get_server):
+                smb_server = get_server()
+                return bytes(
+                    smb_server.queryInfo(
+                        tree_id,
+                        file_id,
+                        infoType=SMB2_0_INFO_SECURITY,
+                        fileInfoClass=0,
+                        additionalInformation=DACL_SECURITY_INFORMATION,
+                    )
+                )
+            return bytes(connection.queryInfo(tree_id, file_id, DACL_SECURITY_INFORMATION))
         except Exception as exc:
             raise SmbError(f"NTFS ACL read failed for {share}\\{path}: {type(exc).__name__}") from exc
         finally:
@@ -346,6 +374,10 @@ class LiveSmbSession:
                     connection.closeFile(tree_id, file_id)
                 except Exception:  # pragma: no cover - defensive
                     pass
+            try:
+                connection.disconnectTree(tree_id)
+            except Exception:  # pragma: no cover - defensive
+                pass
 
     def close(self) -> None:
         if self._connection is not None:
@@ -371,8 +403,7 @@ def merge_share_and_ntfs(
     """Attach NTFS ACEs to their shares without mutating the originals."""
     result: list[Share] = []
     for share in shares:
-        share.ntfs_aces = list(ntfs_by_share.get(share.name, []))
-        result.append(share)
+        result.append(replace(share, ntfs_aces=list(ntfs_by_share.get(share.name, []))))
     return sorted(result, key=lambda s: (s.name, s.id))
 
 

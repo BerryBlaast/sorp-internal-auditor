@@ -403,8 +403,9 @@ def capture_acl(
     share_roots: Mapping[str, str],
     names: Mapping[str, str] | None = None,
     session_factory: Callable[..., Any] = LiveSmbSession,
+    host: str | None = None,
 ) -> dict[str, Any]:
-    session = session_factory(host_id, credential)
+    session = session_factory(host or host_id, credential)
     records: list[dict[str, Any]] = []
     try:
         for resource in resources:
@@ -413,10 +414,12 @@ def capture_acl(
             share = str(resource.get("share") or "")
             if not share:
                 continue
-            full_path = str(resource.get("path") or "")
-            root = share_roots.get(share, "")
+            full_path = str(resource.get("path") or "").replace("/", "\\").rstrip("\\")
+            root = share_roots.get(share, "").replace("/", "\\").rstrip("\\")
+            full_l = full_path.lower()
+            root_l = root.lower()
             relative = ""
-            if root and full_path.lower().startswith(root.lower()):
+            if root and (full_l == root_l or full_l.startswith(root_l + "\\")):
                 relative = full_path[len(root) :].lstrip("\\")
             record: dict[str, Any] = {
                 "name": share,
@@ -445,8 +448,9 @@ def capture_printers(
     queues: Sequence[str],
     *,
     session_factory: Callable[..., Any] = LiveSmbSession,
+    host: str | None = None,
 ) -> dict[str, Any]:
-    session = session_factory(host_id, credential)
+    session = session_factory(host or host_id, credential)
     try:
         enumerator = WindowsPrinterEnumerator(acl_reader=RprnPrinterAclReader())
         printers = enumerator.enumerate(session, queues, host_id=host_id)

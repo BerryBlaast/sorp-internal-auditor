@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
@@ -220,7 +220,7 @@ def _ntfs_records(payload: Mapping[str, Any]) -> list[AclRecord]:
                 host_id=str(entry.get("host_id") or top_host),
                 name=str(entry.get("name") or ""),
                 path=str(entry.get("path") or ""),
-                aces=entry.get("aces", []) or [],
+                aces=entry.get("ntfs_aces") or entry.get("aces") or [],
                 acl_status=str(entry.get("acl_status") or "ok"),
                 inheritance_enabled=None if inheritance is None else bool(inheritance),
                 kind="ntfs",
@@ -364,7 +364,7 @@ def resolve_resource_to_acl(
         share_candidates = [
             record
             for record in shares
-            if record.host_id == host and record.name == name
+            if record.host_id == host and record.name.lower() == name.lower()
         ]
         if len(share_candidates) > 1:
             return ResolvedAcl(
@@ -381,7 +381,7 @@ def resolve_resource_to_acl(
         ntfs_candidates = [
             record
             for record in ntfs
-            if record.host_id == host and record.name == name
+            if record.host_id == host and record.name.lower() == name.lower()
         ]
         if policy_path:
             matched = [
@@ -468,7 +468,7 @@ def resolve_resource_to_acl(
         candidates = [
             record
             for record in printers
-            if record.host_id == host and record.name == name
+            if record.host_id == host and record.name.lower() == name.lower()
         ]
         if len(candidates) > 1:
             return ResolvedAcl(
@@ -558,8 +558,10 @@ class SubjectIndex:
         *,
         universal_sids: frozenset[str] = UNIVERSAL_SIDS,
         strict: bool = False,
+        policy_subject_ids: Iterable[str] | None = None,
     ) -> "SubjectIndex":
         index = cls(universal_sids=universal_sids)
+        tracked_ids = set(policy_subject_ids) if policy_subject_ids is not None else None
         for subject in subjects:
             index.subjects[subject.id] = subject
             if subject.kind == "group" and subject.sid:
@@ -568,9 +570,10 @@ class SubjectIndex:
         for subject in index.subjects.values():
             if subject.kind == "group":
                 continue
-            if not subject.sid:
+            in_scope = tracked_ids is None or subject.id in tracked_ids
+            if in_scope and not subject.sid:
                 index.unresolved_subjects.append(subject.id)
-            if not subject.groups and subject.id != "guest":
+            if in_scope and not subject.groups and subject.id != "guest":
                 index.empty_group_subjects.append(subject.id)
 
             sids = {subject.sid} if subject.sid else set()
@@ -610,7 +613,7 @@ def build_policy_subjects(
     list; the calculator turns that into an explicit evidence gap instead of
     silently deciding "no access" (R3).
     """
-    identity_by_id = {subject.id: subject for subject in identities}
+    identity_by_id = {subject.id.lower(): subject for subject in identities}
     result: list[Subject] = []
     for record in policy.get("subjects", []) or []:
         if not isinstance(record, Mapping):
@@ -618,9 +621,9 @@ def build_policy_subjects(
         subject_id = str(record.get("id") or "")
         if not subject_id:
             continue
-        found = identity_by_id.get(subject_id)
+        found = identity_by_id.get(subject_id.lower())
         if found is not None:
-            result.append(found)
+            result.append(replace(found, id=subject_id) if found.id != subject_id else found)
             continue
         role = str(record.get("role") or "user")
         kind = "guest" if role == "guest" else "service" if role == "service" else "user"

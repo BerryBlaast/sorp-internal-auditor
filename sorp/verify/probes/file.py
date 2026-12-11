@@ -65,11 +65,23 @@ def probe_read(transport: SMBTransport, canary_path: str) -> ProbeOutcome:
 
 
 def probe_write(
-    transport: SMBTransport, canary_path: str, data: bytes
+    transport: SMBTransport,
+    canary_path: str,
+    data: bytes,
+    *,
+    tracker: object | None = None,
 ) -> ProbeOutcome:
     """Create a fresh canary, then read it back to prove the write landed."""
     try:
         transport.write_file(canary_path, data)
+    except Exception as exc:  # noqa: BLE001
+        return _failure("write", exc)
+    # Track immediately after write succeeds so a readback denial or mismatch
+    # never leaves an orphaned canary on the target share (R5).
+    track_fn = getattr(tracker, "track", None)
+    if callable(track_fn):
+        track_fn(transport, canary_path)
+    try:
         readback = transport.read_file(canary_path)
     except Exception as exc:  # noqa: BLE001
         return _failure("write", exc)
