@@ -381,10 +381,17 @@ Provision one file per policy resource, containing the literal text
 | lnx01 | `\\LNX01\finance_archive\read-canary.txt` (A48: deferred) |
 | lnx01 | `\\LNX01\public\read-canary.txt` (A48: deferred) |
 
-On each fs01 share root, also provision the write sandbox:
+On each fs01 resource path, also provision the write sandbox. The sandbox must sit
+below the same path whose ACL is being verified, so the `Sales_Shared\Q4` resource
+is tested against the Q4 ACL, not the share-root ACL:
 
 ```text
-<share root>\_sorp_sandbox\verify_write_test\
+\\FS01\HR_Shared\_sorp_sandbox\verify_write_test\
+\\FS01\Finance_Shared\_sorp_sandbox\verify_write_test\
+\\FS01\Sales_Shared\_sorp_sandbox\verify_write_test\
+\\FS01\Sales_Shared\Q4\_sorp_sandbox\verify_write_test\
+\\FS01\IT_Admin\_sorp_sandbox\verify_write_test\
+\\FS01\Public\_sorp_sandbox\verify_write_test\
 ```
 
 The sandbox may be empty. SORP creates `sorp-canary-<run_id>-<subject>-<op>` inside

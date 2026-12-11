@@ -109,9 +109,12 @@ Important rules:
 The lab build provisions, before a run:
 
 ```
-\\FS01\<share>\read-canary.txt          READ canary (pre-existing; SORP never writes it)
-\\FS01\<share>\_sorp_sandbox\verify_write_test\   WRITE/DELETE sandbox
+\\FS01\<resource path>\read-canary.txt          READ canary (pre-existing; SORP never writes it)
+\\FS01\<resource path>\_sorp_sandbox\verify_write_test\   WRITE/DELETE sandbox
 ```
+
+The sandbox sits below the resource path, not always the share root: the
+`Sales_Shared\Q4` resource is verified against `\\FS01\Sales_Shared\Q4\...`.
 
 A WRITE probe creates `sorp-canary-<run_id>-<subject>-<op>` inside the sandbox,
 reads it back, and verifies the SHA-256. A DELETE probe creates its own canary,
