@@ -433,3 +433,47 @@ def test_policy_matrix_contains_all_pairs_and_disambiguates_sales(
     }
     assert paths[("sales.user", "fs01.sales_shared")] == "D:\\Shares\\Sales"
     assert paths[("sales.user", "fs01.sales_q4")] == "D:\\Shares\\Sales\\Q4"
+
+
+# ---------------------------------------------------------------------------
+# A47 — fixture completeness removes identity-derived gaps
+# ---------------------------------------------------------------------------
+
+
+def test_no_unresolved_policy_groups(
+    repo_root: Path, enum_fixture: Callable[[str], str]
+) -> None:
+    policy = _policy(repo_root)
+    subjects = _subjects(enum_fixture)
+    evidence = _evidence(enum_fixture, subjects)
+
+    result = compute_policy_permissions(policy, evidence)
+    summary = result["summary"]
+
+    unresolved_groups = [
+        gap
+        for gap in summary["evidence_gaps"]
+        if gap.get("kind") == "unresolved_policy_group"
+    ]
+    assert unresolved_groups == [], unresolved_groups
+    assert summary["empty_group_subjects"] == []
+    # `guest` is a policy-only account with no LDAP record (lab_constants.guest_sid);
+    # that is structural, not the A47 identity gap under test.
+    assert summary["unresolved_subjects"] == ["guest"]
+
+
+def test_svc_ldap_computes_non_trivially_on_core_share(
+    repo_root: Path, enum_fixture: Callable[[str], str]
+) -> None:
+    policy = _policy(repo_root)
+    subjects = _subjects(enum_fixture)
+    evidence = _evidence(enum_fixture, subjects)
+
+    result = _perm(policy, evidence, subjects, "svc_ldap", "fs01.public")
+    assert result.evidence_insufficient is False
+    assert result.effective_ops == ["list", "read", "write"]
+    assert {step.source for step in result.reason_chain} >= {
+        "share",
+        "ntfs",
+        "well_known_universal",
+    }

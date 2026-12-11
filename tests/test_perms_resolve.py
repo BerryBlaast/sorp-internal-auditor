@@ -176,3 +176,38 @@ def test_universal_sids_apply_only_to_authenticated_subjects(
     assert "sales.user" in index.subjects_for_sid(EVERYONE_SID)
     # Built-in Administrators is a real membership, not a universal SID (Q3).
     assert index.subjects_for_sid("S-1-5-32-544") == set()
+
+
+# ---------------------------------------------------------------------------
+# A47 — identity fixture completeness (Domain Users / Domain Admins / svc_ldap)
+# ---------------------------------------------------------------------------
+
+
+def test_svc_ldap_has_domain_users_transitively(
+    enum_fixture: Callable[[str], str],
+) -> None:
+    subjects = parse_identity_payload(
+        json.loads(enum_fixture("ldap_groups.json"))
+    )
+    index = SubjectIndex.build(subjects)
+
+    svc = index.subjects["svc_ldap"]
+    assert svc.groups, "svc_ldap must have a non-empty transitive group list"
+    assert f"{DOMAIN}-513" in index.sids_for("svc_ldap")
+    # The direct group list stays empty: Domain Users is reached transitively.
+    assert f"{DOMAIN}-513" not in [
+        str(s) for s in json.loads(enum_fixture("ldap_groups.json"))["subjects"][-1]
+        .get("groups", [])
+    ]
+
+
+def test_it_admin_in_domain_admins(
+    enum_fixture: Callable[[str], str],
+) -> None:
+    subjects = parse_identity_payload(
+        json.loads(enum_fixture("ldap_groups.json"))
+    )
+    index = SubjectIndex.build(subjects)
+
+    assert f"{DOMAIN}-512" in index.sids_for("it.admin")
+    assert index.name_for_sid(f"{DOMAIN}-512") == "Domain Admins"
