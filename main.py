@@ -24,6 +24,9 @@ from sorp.perms import (
     load_enumeration_artifacts,
 )
 from sorp.runtime import KillSwitchError, RunContext, require_kill_switch
+from sorp.verify.engine import VerificationEngine, VerifyError, VerifySettings
+from sorp.verify.probes.print import live_queue_property_reader
+from sorp.verify.transport import ImpacketSMBTransport
 
 COMMANDS = (
     "discover",
@@ -35,7 +38,7 @@ COMMANDS = (
     "remediate",
     "run-all",
 )
-NOT_IMPLEMENTED = set(COMMANDS) - {"discover", "enumerate", "perms"}
+NOT_IMPLEMENTED = set(COMMANDS) - {"discover", "enumerate", "perms", "verify"}
 
 LOGGER = logging.getLogger("sorp")
 
@@ -67,6 +70,15 @@ def build_parser() -> argparse.ArgumentParser:
         "perms", help="compute effective permissions from enumeration artifacts"
     )
     perms_parser.add_argument(
+        "--run-dir",
+        default="",
+        help="run directory containing enumeration artifacts (default: latest)",
+    )
+
+    verify_parser = sub.add_parser(
+        "verify", help="authenticated verification against Phase 3 expectations"
+    )
+    verify_parser.add_argument(
         "--run-dir",
         default="",
         help="run directory containing enumeration artifacts (default: latest)",
@@ -211,6 +223,98 @@ def cmd_perms(args: argparse.Namespace) -> int:
     return 0
 
 
+def _share_roots(policy: dict) -> dict[str, str]:
+    roots: dict[str, str] = {}
+    for resource in policy.get("resources", []) or []:
+        if str(resource.get("kind") or "smb_share") != "smb_share":
+            continue
+        share = str(resource.get("share") or "")
+        path = str(resource.get("path") or "")
+        if share and path and (share not in roots or len(path) < len(roots[share])):
+            roots[share] = path
+    return roots
+
+
+def cmd_verify(args: argparse.Namespace) -> int:
+    require_kill_switch()  # must happen before config load, SMB, RPC, or any socket
+    targets = load_targets(args.targets)
+    lab = load_ini(args.ini)
+    policy_path = lab.get("paths", "policy", fallback="config/policy.yaml")
+    policy = load_policy(policy_path)
+
+    run_dir = Path(args.run_dir) if args.run_dir else _latest_enum_run(args.runs_root)
+    ctx = _open_run(args.runs_root, run_dir)
+    enum_dir = lab.get("paths", "enum_dir", fallback="enumeration")
+    evidence = load_enumeration_artifacts(ctx.directory / enum_dir)
+    permissions = compute_policy_permissions(policy, evidence)["permissions"]
+
+    subjects = sorted(
+        {
+            str(permission.get("subject") or "")
+            for permission in permissions
+            if permission.get("subject")
+        }
+        - {"guest", "anonymous"}
+    )
+    # BQ1(i): every subject is probed with its own credential. A missing
+    # credential becomes an auth_gap observation, never an aborted run.
+    credentials = load_credentials(targets, subjects=subjects, strict=False)
+
+    settings = VerifySettings(
+        run_id=ctx.run_id,
+        canary_prefix=lab.get("verify", "canary_prefix", fallback="sorp-canary"),
+        sandbox_dir=lab.get(
+            "verify",
+            "sandbox_dir",
+            fallback=lab.get("verify", "write_sandbox_dir_name", fallback="_sorp_sandbox"),
+        ),
+        write_subdir=lab.get("verify", "write_test_subdir", fallback="verify_write_test"),
+        evidence_dir_template=lab.get(
+            "verify", "evidence_dir_template", fallback="verify/evidence/{obs_id}"
+        ),
+        observations_file=lab.get(
+            "paths", "obs_file", fallback="verify/observations.jsonl"
+        ),
+        summary_file="verify/summary.json",
+    )
+    engine = VerificationEngine(
+        policy=policy,
+        permissions=permissions,
+        credentials=credentials,
+        transport_factory=lambda host, share, credential: ImpacketSMBTransport(
+            host,
+            share,
+            credential,
+            timeout=float(lab.get("verify", "op_timeout_s", fallback=20)),
+        ),
+        property_reader_factory=live_queue_property_reader,
+        run_dir=ctx.directory,
+        settings=settings,
+        share_roots=_share_roots(policy),
+    )
+    result = engine.run()
+
+    counts = result.summary["counts"]
+    print(f"run:     {ctx.directory}")
+    print(
+        "verify:  "
+        f"observations={counts['observations']} "
+        f"allow={counts['allow']} deny={counts['deny']} "
+        f"error={counts['error']} not_verifiable={counts['not_verifiable']}"
+    )
+    print(
+        f"match:   {counts['match']}  mismatch={counts['mismatch']}  "
+        f"not_probed={counts['not_probed']}"
+    )
+    print(f"output:  {result.observations_path}")
+    print(f"summary: {result.summary_path}")
+    print(
+        "status:  APPROVED-AS-IN-PROGRESS (A49 exit gate: real fs01/lnx01 "
+        "calibration and diff resolution still required)"
+    )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -232,6 +336,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_discover(args)
         if args.command == "enumerate":
             return cmd_enumerate(args)
+        if args.command == "verify":
+            return cmd_verify(args)
         return cmd_perms(args)
     except (
         ConfigError,
@@ -240,6 +346,7 @@ def main(argv: list[str] | None = None) -> int:
         KillSwitchError,
         NmapError,
         PermsError,
+        VerifyError,
     ) as exc:
         LOGGER.error("%s", exc)
         return 1

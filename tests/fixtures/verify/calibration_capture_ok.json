@@ -1,0 +1,11 @@
+{
+  "fixture_kind": "reconstructed",
+  "recorded_from": "reconstructed bundle for offline calibration tests (A47 label)",
+  "host_id": "fs01",
+  "nmap_xml_file": "tests/fixtures/nmap/windows_fs01.xml",
+  "ntfs_payload_file": "tests/fixtures/enum/ntfs_aces.json",
+  "printer_payload_file": "tests/fixtures/enum/win_printers.json",
+  "samba_payload": null,
+  "signing_state": "required",
+  "note": "Samba capture intentionally absent; A48 remains open"
+}

@@ -1,0 +1,14 @@
+{
+  "fixture_kind": "reconstructed",
+  "recorded_from": "reconstructed SMB transcript for offline Phase 4 probe/engine tests (A47 label)",
+  "host": "fs01",
+  "listing": ["read-canary.txt", "_sorp_sandbox"],
+  "canary_text": "SORP-SYNTHETIC read canary",
+  "deny_message": "STATUS_ACCESS_DENIED",
+  "error_message": "STATUS_IO_TIMEOUT",
+  "subjects": {
+    "hr.user": {"list": "allow", "read": "allow", "write": "allow", "delete": "allow"},
+    "fin.user": {"list": "allow", "read": "deny", "write": "deny", "delete": "deny"},
+    "sales.user": {"list": "error", "read": "error", "write": "error", "delete": "error"}
+  }
+}

@@ -35,6 +35,24 @@ REASON_SOURCES: tuple[str, ...] = (
 #: Reason-step types. ``evidence`` records an explicit gap, never a decision.
 REASON_TYPES: tuple[str, ...] = ("allow", "deny", "evidence")
 
+#: Phase 4 expectations derived from Phase 3 (BQ5).
+EXPECTED_STATES: tuple[str, ...] = ("allow", "deny", "not_verifiable")
+
+#: Phase 4 observed outcomes (BQ5). ``not_verifiable`` is never a decision.
+OBSERVED_STATES: tuple[str, ...] = ("allow", "deny", "error", "not_verifiable")
+
+#: Why an observation could not be verified (BQ5 + BQ3 ``not_probed``).
+VERIFY_REASONS: frozenset[str] = frozenset(
+    {
+        "auth_gap",
+        "policy_only_subject",
+        "deferred_a48",
+        "evidence_insufficient",
+        "ambiguous_share",
+        "not_probed",
+    }
+)
+
 
 @dataclass
 class Service:
@@ -454,4 +472,98 @@ class EffectivePermission:
             "share_acl_status": self.share_acl_status,
             "ntfs_acl_status": self.ntfs_acl_status,
             "printer_acl_status": self.printer_acl_status,
+        }
+
+
+# ---------------------------------------------------------------------------
+# Phase 4 — verification observations
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class Observation:
+    """One authenticated probe result for a ``(subject, resource, op)`` pair.
+
+    The field contract is BQ5: every row carries its Phase 3 ``expected`` value,
+    the live ``observed`` outcome, an evidence path, a UTC timestamp, and the
+    catalogue IDs that touch the pair. ``match`` is the Phase 5 aggregation key:
+    a bool whenever a probe ran, ``None`` when the row is ``not_verifiable``.
+    """
+
+    obs_id: str
+    subject: str
+    resource: str
+    op: str
+    expected: str
+    observed: str
+    evidence_path: str
+    timestamp_utc: str
+    catalog_ids: list[str] = field(default_factory=list)
+    error: str | None = None
+    reason: str | None = None
+    match: bool | None = None
+
+    def __post_init__(self) -> None:
+        if not self.obs_id:
+            raise ValueError("obs_id must not be empty")
+        if self.op not in ALLOWED_OPS:
+            raise ValueError(
+                f"unknown observation op {self.op!r}; allowed: {sorted(ALLOWED_OPS)}"
+            )
+        if self.expected not in EXPECTED_STATES:
+            raise ValueError(
+                f"unknown expected state {self.expected!r}; allowed: {list(EXPECTED_STATES)}"
+            )
+        if self.observed not in OBSERVED_STATES:
+            raise ValueError(
+                f"unknown observed state {self.observed!r}; allowed: {list(OBSERVED_STATES)}"
+            )
+        if not isinstance(self.catalog_ids, list) or any(
+            not isinstance(catalog_id, str) for catalog_id in self.catalog_ids
+        ):
+            raise TypeError("catalog_ids must be a list of strings")
+        if not isinstance(self.timestamp_utc, str) or not self.timestamp_utc.endswith("Z"):
+            raise ValueError("timestamp_utc must be an ISO-8601 UTC string ending in 'Z'")
+        if not self.evidence_path:
+            raise ValueError("evidence_path must not be empty")
+
+        if self.observed == "not_verifiable":
+            if self.match is not None:
+                raise ValueError("match must be None when observed is not_verifiable")
+            if self.reason is None:
+                raise ValueError("reason is required when observed is not_verifiable")
+            if self.reason not in VERIFY_REASONS:
+                raise ValueError(
+                    f"unknown verify reason {self.reason!r}; allowed: {sorted(VERIFY_REASONS)}"
+                )
+            if self.error is not None:
+                raise ValueError("error must be None when observed is not_verifiable")
+            return
+
+        # A probe actually ran: match is mandatory so Phase 5 never re-derives it.
+        if not isinstance(self.match, bool):
+            raise ValueError("match must be a bool when a probe ran")
+        if self.reason is not None:
+            raise ValueError("reason must be None when a probe ran")
+
+        if self.observed == "error":
+            if not self.error:
+                raise ValueError("error is required when observed is error")
+        elif self.error is not None:
+            raise ValueError("error must be None when observed is allow or deny")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "obs_id": self.obs_id,
+            "subject": self.subject,
+            "resource": self.resource,
+            "op": self.op,
+            "expected": self.expected,
+            "observed": self.observed,
+            "evidence_path": self.evidence_path,
+            "timestamp_utc": self.timestamp_utc,
+            "catalog_ids": sorted(self.catalog_ids),
+            "error": self.error,
+            "reason": self.reason,
+            "match": self.match,
         }

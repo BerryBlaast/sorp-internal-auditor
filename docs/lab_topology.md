@@ -358,3 +358,39 @@ Set Samba passwords interactively with `sudo smbpasswd -a <unix_user>` (never sc
 
 Restore the `clean-base` snapshots, then re-run B.3–B.6. Never hand-edit a fault to
 "make a test pass"; fix the build procedure instead.
+
+### B.10 Verification canaries and write sandbox (Phase 4 / BQ4)
+
+Phase 4 READ probes only open a pre-provisioned canary; they never read arbitrary
+share content. WRITE probes create their own canary under a sandbox and DELETE only
+that canary. The lab build must provision the read canaries before a verification
+run.
+
+Provision one file per policy resource, containing the literal text
+`SORP-SYNTHETIC read canary` (UTF-8, no trailing newline required):
+
+| Host | UNC path |
+|---|---|
+| fs01 | `\\FS01\HR_Shared\read-canary.txt` |
+| fs01 | `\\FS01\Finance_Shared\read-canary.txt` |
+| fs01 | `\\FS01\Sales_Shared\read-canary.txt` |
+| fs01 | `\\FS01\Sales_Shared\Q4\read-canary.txt` |
+| fs01 | `\\FS01\IT_Admin\read-canary.txt` |
+| fs01 | `\\FS01\Public\read-canary.txt` |
+| lnx01 | `\\LNX01\sales_drop\read-canary.txt` (A48: deferred until Samba ACL capture) |
+| lnx01 | `\\LNX01\finance_archive\read-canary.txt` (A48: deferred) |
+| lnx01 | `\\LNX01\public\read-canary.txt` (A48: deferred) |
+
+On each fs01 share root, also provision the write sandbox:
+
+```text
+<share root>\_sorp_sandbox\verify_write_test\
+```
+
+The sandbox may be empty. SORP creates `sorp-canary-<run_id>-<subject>-<op>` inside
+it, reads it back, and deletes it in a `finally` block. SORP must never delete a
+file it did not create; the lab build should leave no other files in the sandbox.
+
+For lnx01, provision the same sandbox only after A48 calibration lands; until then
+every lnx01 verification row is recorded as `not_verifiable` with reason
+`deferred_a48`.

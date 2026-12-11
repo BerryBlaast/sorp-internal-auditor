@@ -1,0 +1,20 @@
+{
+  "fixture_kind": "reconstructed",
+  "recorded_from": "reconstructed spooler transcript for offline Phase 4 printer probe tests (A47 label)",
+  "host": "fs01",
+  "queues": {
+    "HR-Printer-01": {
+      "driver": "Generic / Text Only",
+      "port": "LPT1:",
+      "status": "idle",
+      "jobs": 0
+    }
+  },
+  "deny_message": "STATUS_ACCESS_DENIED",
+  "error_message": "RPC_S_SERVER_UNAVAILABLE",
+  "subjects": {
+    "hr.user": {"properties": "allow"},
+    "fin.user": {"properties": "deny"},
+    "sales.user": {"properties": "error"}
+  }
+}

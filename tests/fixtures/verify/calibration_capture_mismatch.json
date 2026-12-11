@@ -1,0 +1,242 @@
+{
+  "fixture_kind": "reconstructed",
+  "recorded_from": "reconstructed drift bundle proving calibrate.py reports diffs (A47 label)",
+  "host_id": "fs01",
+  "nmap_xml_file": "tests/fixtures/nmap/windows_fs01.xml",
+  "ntfs_payload": {
+    "host_id": "fs01",
+    "recorded_from": "impacket SMBConnection.queryInfo(FileSecurityInformation) (reconstructed)",
+    "enumerator": "it.admin",
+    "shares": [
+      {
+        "name": "HR_Shared",
+        "path": "D:\\Shares\\HR",
+        "inheritance_enabled": true,
+        "acl_status": "ok",
+        "aces": [
+          {
+            "sid": "S-1-5-21-3177882233-1993457619-2753340714-512",
+            "name": "Domain Admins",
+            "mask": 2032127,
+            "type": "allow",
+            "inherited": true,
+            "inheritance": [
+              "OI",
+              "CI"
+            ]
+          },
+          {
+            "sid": "S-1-5-21-3177882233-1993457619-2753340714-1201",
+            "name": "GG_HR_Staff",
+            "mask": 2032127,
+            "type": "allow",
+            "inherited": false,
+            "inheritance": [
+              "OI",
+              "CI"
+            ]
+          },
+          {
+            "sid": "S-1-5-21-3177882233-1993457619-2753340714-1207",
+            "name": "DL_HR_Managers",
+            "mask": 1179817,
+            "type": "allow",
+            "inherited": false,
+            "inheritance": [
+              "OI",
+              "CI"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Finance_Shared",
+        "path": "D:\\Shares\\Finance",
+        "inheritance_enabled": true,
+        "acl_status": "ok",
+        "aces": [
+          {
+            "sid": "S-1-5-21-3177882233-1993457619-2753340714-1202",
+            "name": "GG_Finance_Staff",
+            "mask": 1245631,
+            "type": "allow",
+            "inherited": false,
+            "inheritance": [
+              "OI",
+              "CI"
+            ]
+          },
+          {
+            "sid": "S-1-5-11",
+            "name": "Authenticated Users",
+            "mask": 1245631,
+            "type": "allow",
+            "inherited": false,
+            "inheritance": [
+              "OI",
+              "CI"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Sales_Shared",
+        "path": "D:\\Shares\\Sales",
+        "inheritance_enabled": true,
+        "acl_status": "ok",
+        "aces": [
+          {
+            "sid": "S-1-5-21-3177882233-1993457619-2753340714-1203",
+            "name": "GG_Sales_Staff",
+            "mask": 1245631,
+            "type": "allow",
+            "inherited": false,
+            "inheritance": [
+              "OI",
+              "CI"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Sales_Shared",
+        "path": "D:\\Shares\\Sales\\Q4",
+        "inheritance_enabled": false,
+        "acl_status": "ok",
+        "aces": [
+          {
+            "sid": "S-1-5-21-3177882233-1993457619-2753340714-1206",
+            "name": "GG_Sales_EMEA",
+            "mask": 1245631,
+            "type": "allow",
+            "inherited": false,
+            "inheritance": [
+              "OI",
+              "CI"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "IT_Admin",
+        "path": "D:\\Shares\\IT",
+        "inheritance_enabled": true,
+        "acl_status": "ok",
+        "aces": [
+          {
+            "sid": "S-1-5-21-3177882233-1993457619-2753340714-1204",
+            "name": "GG_IT_Admins",
+            "mask": 1245631,
+            "type": "allow",
+            "inherited": false,
+            "inheritance": [
+              "OI",
+              "CI"
+            ]
+          },
+          {
+            "sid": "S-1-5-21-3177882233-1993457619-2753340714-1999",
+            "name": "",
+            "mask": 2032127,
+            "type": "allow",
+            "inherited": false,
+            "inheritance": [
+              "OI",
+              "CI"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Public",
+        "path": "D:\\Shares\\Public",
+        "inheritance_enabled": true,
+        "acl_status": "ok",
+        "aces": [
+          {
+            "sid": "S-1-1-0",
+            "name": "Everyone",
+            "mask": 1245631,
+            "type": "allow",
+            "inherited": false,
+            "inheritance": [
+              "OI",
+              "CI"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Engagement",
+        "path": "D:\\Shares\\Engagement",
+        "inheritance_enabled": true,
+        "acl_status": "ok",
+        "aces": [
+          {
+            "sid": "S-1-5-21-3177882233-1993457619-2753340714-1105",
+            "name": "consultant",
+            "mask": 1245631,
+            "type": "allow",
+            "inherited": false,
+            "inheritance": [
+              "OI",
+              "CI"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "printer_payload": {
+    "host_id": "fs01",
+    "recorded_from": "impacket rprn.hRpcOpenPrinter + RpcGetPrinter level 3 (reconstructed)",
+    "enumerator": "it.admin",
+    "printers": [
+      {
+        "name": "HR-Printer-01",
+        "share_name": "HR-Printer-01",
+        "port": "LPT1:",
+        "driver": "Generic / Text Only",
+        "acl_status": "ok",
+        "aces": [
+          {
+            "sid": "S-1-1-0",
+            "name": "Everyone",
+            "mask": 983052,
+            "type": "allow",
+            "inherited": false,
+            "inheritance": []
+          }
+        ]
+      },
+      {
+        "name": "FIN-Printer-01",
+        "share_name": "FIN-Printer-01",
+        "port": "LPT1:",
+        "driver": "Generic / Text Only",
+        "acl_status": "ok",
+        "aces": [
+          {
+            "sid": "S-1-1-0",
+            "name": "Everyone",
+            "mask": 983052,
+            "type": "allow",
+            "inherited": false,
+            "inheritance": []
+          }
+        ]
+      }
+    ],
+    "ports": [
+      {
+        "name": "LPT1:",
+        "protocol": "raw",
+        "port_number": 9100,
+        "host_address": "10.10.20.20"
+      }
+    ]
+  },
+  "samba_payload": null,
+  "signing_state": "disabled",
+  "note": "deliberate drift: HR_Shared ACE mask, FIN printer ACL, signing state"
+}
