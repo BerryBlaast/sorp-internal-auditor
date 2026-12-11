@@ -6,10 +6,14 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
 from sorp.runtime import (
+    KillSwitchError,
     RunContext,
     dumps_deterministic,
     new_run_id,
+    require_kill_switch,
     sha256_file,
     verify_config_hashes,
 )
@@ -65,3 +69,20 @@ def test_hash_mismatch_detection(tmp_path: Path) -> None:
 def test_missing_config_hashes_to_empty(tmp_path: Path) -> None:
     ctx = RunContext.create(tmp_path / "runs", lab_id="X", config_paths=[tmp_path / "nope.yaml"])
     assert ctx.meta["config_hashes"][str(tmp_path / "nope.yaml")] == ""
+
+
+def test_kill_switch(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SORP_KILL_SWITCH", raising=False)
+    with pytest.raises(KillSwitchError):
+        require_kill_switch()
+
+    monkeypatch.setenv("SORP_KILL_SWITCH", "1")
+    with pytest.raises(KillSwitchError):
+        require_kill_switch()
+
+    monkeypatch.setenv("SORP_KILL_SWITCH", "false")
+    with pytest.raises(KillSwitchError):
+        require_kill_switch()
+
+    monkeypatch.setenv("SORP_KILL_SWITCH", "0")
+    require_kill_switch()  # only the exact string "0" proceeds

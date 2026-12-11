@@ -89,3 +89,13 @@ invalidated, the affected phases are listed so the blast radius is explicit.
 |---|---|---|
 | A39 | Printer queue ACLs on impacket 0.13.1: `rprn.hRpcOpenPrinter` is available but no structured `hRpcGetPrinter`. Phase 2 attempts the read and records `acl_status="unavailable"` on failure; the run continues and the gap is listed in `summary.json#evidence_gaps`. MC-10 is therefore an explicit evidence gap in this build, never a silent pass | Q4 |
 | A40 | Credential variables use the **`SORP_CRED_*`** prefix, matching `config/targets.yaml#credentials` and `config/lab.ini#secrets`. `.env.example` is the only `.env*` file allowed by `.gitignore` (negation `!.env.example`); it contains names and blank values only, never a secret. Values are read only from the process environment | C3 |
+| A41 | Process note (SN1): `tests/test_discovery_service.py` was edited without being on the approved Phase 2 file list. The selector now requires `port == 445`; the assertion was made more specific, not weaker. Acknowledged, not reverted. Rule going forward: any test file outside the approved modified list must be requested at the gate before editing | Gate review |
+
+## J. Kill-switch remediation
+
+`docs/scope.md` §3/§7 and `docs/lab_topology.md` state that `SORP_KILL_SWITCH=0` is
+required and that any other value aborts before sockets open. That claim was
+documented but not implemented during Phase 1/2 (SN2). Fixed before Phase 3:
+`sorp.runtime.require_kill_switch()` raises `KillSwitchError` unless the variable is
+exactly `"0"`, and both `discover` and `enumerate` call it before loading targets,
+nmap, SMB, LDAP, or HTTP. Covered by `tests/test_runtime.py`.

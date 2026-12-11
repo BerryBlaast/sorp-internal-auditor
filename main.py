@@ -18,7 +18,7 @@ from sorp.config import ConfigError, CredentialError, load_credentials, load_ini
 from sorp.discovery import DiscoveryService
 from sorp.discovery.nmap_runner import NmapError
 from sorp.enumeration import EnumerationError, EnumerationService
-from sorp.runtime import RunContext
+from sorp.runtime import KillSwitchError, RunContext, require_kill_switch
 
 COMMANDS = (
     "discover",
@@ -64,6 +64,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def cmd_discover(args: argparse.Namespace) -> int:
+    require_kill_switch()  # must happen before config load, nmap, or any socket
     targets = load_targets(args.targets)
     lab = load_ini(args.ini)
     ctx = RunContext.create(
@@ -112,6 +113,7 @@ def _open_run(runs_root: str | Path, directory: Path) -> RunContext:
 
 
 def cmd_enumerate(args: argparse.Namespace) -> int:
+    require_kill_switch()  # must happen before config load, SMB, LDAP, or HTTP
     targets = load_targets(args.targets)
     lab = load_ini(args.ini)
     policy_path = lab.get("paths", "policy", fallback="config/policy.yaml")
@@ -171,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "discover":
             return cmd_discover(args)
         return cmd_enumerate(args)
-    except (ConfigError, CredentialError, EnumerationError, NmapError) as exc:
+    except (ConfigError, CredentialError, EnumerationError, KillSwitchError, NmapError) as exc:
         LOGGER.error("%s", exc)
         return 1
 

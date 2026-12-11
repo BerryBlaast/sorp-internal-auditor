@@ -20,6 +20,25 @@ RUN_ID_FMT = "%Y%m%dT%H%M%S%fZ"
 _last_run_id: str | None = None
 
 
+class KillSwitchError(RuntimeError):
+    """Raised when ``SORP_KILL_SWITCH`` is not explicitly set to ``0``."""
+
+
+def require_kill_switch() -> None:
+    """Abort before any phase opens a socket.
+
+    The rules of engagement require an explicit opt-in per operator shell. Only the
+    exact value ``"0"`` proceeds; unset, ``"1"``, ``"false"``, and everything else
+    abort (``docs/scope.md`` §3).
+    """
+    value = os.environ.get("SORP_KILL_SWITCH")
+    if value != "0":
+        raise KillSwitchError(
+            f"SORP_KILL_SWITCH must be exactly '0' to proceed (got {value!r}). "
+            "Export SORP_KILL_SWITCH=0 in your operator shell."
+        )
+
+
 def utc_now() -> datetime:
     """Current UTC time, second precision."""
     return datetime.now(timezone.utc).replace(microsecond=0)
