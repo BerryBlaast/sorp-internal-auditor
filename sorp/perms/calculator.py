@@ -203,6 +203,18 @@ def _reason_steps(
     return steps
 
 
+def _default_deny_step(layer: str) -> ReasonStep:
+    return ReasonStep(
+        source="evidence",
+        type="evidence",
+        note=(
+            f"no matching {layer} ACE for this subject; default-deny is the "
+            "policy baseline"
+        ),
+        contributed_to_effective_ops=False,
+    )
+
+
 def _gap(
     subject: Subject,
     resolved: ResolvedAcl,
@@ -307,6 +319,8 @@ def compute_permission(
             effective=effective,
             layer_allows={"share": share_allow, "ntfs": ntfs_allow},
         )
+        if not steps:
+            steps = [_default_deny_step("share/NTFS")]
         return EffectivePermission(
             subject=subject.id,
             resource=resolved.resource_id,
@@ -341,6 +355,8 @@ def compute_permission(
         steps = _reason_steps(
             contributions, effective=effective, layer_allows={"printer": allow}
         )
+        if not steps:
+            steps = [_default_deny_step("printer")]
         return EffectivePermission(
             subject=subject.id,
             resource=resolved.resource_id,
