@@ -1,7 +1,7 @@
 """Phase 3 — effective-permission resolution and calculation.
 
-The package is deliberately stdlib-only (R7). Phase 2 owns enumeration and the
-impacket/ldap3 dependencies; Phase 3 consumes its JSON artifacts and computes.
+The package is deliberately stdlib-only (R7). Phase 2 owns enumeration and its
+third-party dependencies; Phase 3 consumes its JSON artifacts and computes.
 """
 
 from __future__ import annotations
