@@ -19,6 +19,22 @@ DISCOVERY_METHODS: tuple[str, ...] = ("arp", "icmp", "tcp-pn", "syn-pn", "unreac
 #: Host states (A32). ``unknown`` replaces the old phantom "up".
 HOST_STATES: tuple[str, ...] = ("up", "down", "unknown")
 
+#: Allowed permission operation names. Mirrors ``config/policy.yaml#ops_vocabulary``
+#: and ``config/policy.schema.json#/$defs/op`` (R8).
+ALLOWED_OPS: frozenset[str] = frozenset({"list", "read", "write", "delete", "manage", "print"})
+
+#: Provenance values allowed on a reason-chain step.
+REASON_SOURCES: tuple[str, ...] = (
+    "share",
+    "ntfs",
+    "printer",
+    "well_known_universal",
+    "evidence",
+)
+
+#: Reason-step types. ``evidence`` records an explicit gap, never a decision.
+REASON_TYPES: tuple[str, ...] = ("allow", "deny", "evidence")
+
 
 @dataclass
 class Service:
@@ -324,26 +340,118 @@ class NfsExport:
 
 
 @dataclass
+class ReasonStep:
+    """One contributing ACE (or explicit evidence gap) behind an effective result.
+
+    R4/R5: ``inherited`` is **metadata only**. Phase 3 never filters an ACE because
+    ``inheritance_enabled`` is false; the ACE list is the authority (Q4 override).
+    """
+
+    source: str
+    sid: str = ""
+    name: str = ""
+    type: str = "allow"
+    rights: list[str] = field(default_factory=list)
+    mask: int = 0
+    inherited: bool = False
+    contributed_to_effective_ops: bool = False
+    note: str = ""
+
+    def __post_init__(self) -> None:
+        if self.source not in REASON_SOURCES:
+            raise ValueError(
+                f"unknown reason source {self.source!r}; allowed: {sorted(REASON_SOURCES)}"
+            )
+        if self.type not in REASON_TYPES:
+            raise ValueError(
+                f"unknown reason type {self.type!r}; allowed: {sorted(REASON_TYPES)}"
+            )
+        bad = [op for op in self.rights if op not in ALLOWED_OPS]
+        if bad:
+            raise ValueError(
+                f"unknown op(s) in reason step {bad}; allowed: {sorted(ALLOWED_OPS)}"
+            )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "source": self.source,
+            "sid": self.sid,
+            "name": self.name,
+            "type": self.type,
+            "rights": sorted(self.rights),
+            "mask": self.mask,
+            "inherited": self.inherited,
+            "contributed_to_effective_ops": self.contributed_to_effective_ops,
+            "note": self.note,
+        }
+
+
+@dataclass
 class EffectivePermission:
-    """**Scaffold only.** Phase 3 computes it; Phase 2 must never populate results.
+    """A computed effective permission for one subject/resource pair.
 
     ``computed=False`` is a deliberate guard so a report cannot render a permission
-    that has not gone through the calculator.
+    that has not gone through the calculator. ``__post_init__`` rejects
+    ``computed=True`` with an empty reason chain (R4), unknown operations (R8), and
+    an evidence gap without a code (A39).
     """
 
     subject: str
     resource: str
-    allowed_ops: list[str] = field(default_factory=list)
+    effective_ops: list[str] = field(default_factory=list)
     denied_ops: list[str] = field(default_factory=list)
-    reason_chain: list[dict[str, Any]] = field(default_factory=list)
+    reason_chain: list[ReasonStep] = field(default_factory=list)
     computed: bool = False
+    evidence_insufficient: bool = False
+    evidence_gap: str = ""
+    inheritance_enabled: bool | None = None
+    acl_path: str = ""
+    share_acl_status: str = ""
+    ntfs_acl_status: str = ""
+    printer_acl_status: str = ""
+
+    def __post_init__(self) -> None:
+        for op in [*self.effective_ops, *self.denied_ops]:
+            if op not in ALLOWED_OPS:
+                raise ValueError(
+                    f"unknown effective op {op!r}; allowed: {sorted(ALLOWED_OPS)}"
+                )
+        if self.computed:
+            if not self.reason_chain:
+                raise ValueError(
+                    "computed EffectivePermission requires a non-empty reason_chain"
+                )
+            for step in self.reason_chain:
+                if not isinstance(step, ReasonStep):
+                    raise TypeError("reason_chain entries must be ReasonStep instances")
+        if self.evidence_insufficient and not self.evidence_gap:
+            raise ValueError("evidence_insufficient requires an evidence_gap code")
+
+    @property
+    def allowed_ops(self) -> list[str]:
+        """Backward-compatible view; ``effective_ops`` is authoritative."""
+        return list(self.effective_ops)
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "subject": self.subject,
             "resource": self.resource,
-            "allowed_ops": sorted(self.allowed_ops),
+            "effective_ops": sorted(self.effective_ops),
+            "allowed_ops": sorted(self.effective_ops),
             "denied_ops": sorted(self.denied_ops),
-            "reason_chain": list(self.reason_chain),
+            "reason_chain": [
+                step.to_dict()
+                for step in sorted(
+                    self.reason_chain,
+                    key=lambda s: (s.source, s.sid, s.type, s.mask, tuple(s.rights)),
+                )
+            ],
             "computed": self.computed,
+            "evidence_insufficient": self.evidence_insufficient,
+            "evidence_gap": self.evidence_gap,
+            "inheritance_enabled": self.inheritance_enabled,
+            "acl_path": self.acl_path,
+            "share_acl_status": self.share_acl_status,
+            "ntfs_acl_status": self.ntfs_acl_status,
+            "printer_acl_status": self.printer_acl_status,
         }

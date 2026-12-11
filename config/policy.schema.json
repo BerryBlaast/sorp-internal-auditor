@@ -116,7 +116,12 @@
         },
         "share": { "type": "string", "minLength": 1 },
         "service": { "type": "string", "minLength": 1 },
-        "path": { "type": "string", "minLength": 1 },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Absolute Windows path (D:\\\\Shares\\\\X), share-relative Windows path (\\\\Q4), or POSIX path (/srv/x). A43 uses this to disambiguate two resources that share a share name.",
+          "pattern": "^(?:[A-Za-z]:\\\\[^\\\\]+(?:\\\\[^\\\\]+)*|\\\\[^\\\\]*(?:\\\\[^\\\\]+)*|/[^/]+(?:/[^/]+)*)$"
+        },
         "unc": { "type": "string", "minLength": 3 },
         "queue": { "type": "string", "minLength": 1 },
         "uri": { "type": "string", "minLength": 5 },
