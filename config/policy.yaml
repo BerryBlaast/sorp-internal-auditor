@@ -103,7 +103,7 @@ resources:
     host: fs01
     kind: smb_share
     share: HR_Shared
-    path: 'D:\Shares\HR'
+    path: 'C:\Shares\HR'
     unc: '\\FS01\HR_Shared'
     sensitivity: high
     catalog_ids: [MC-01, MC-06]
@@ -112,7 +112,7 @@ resources:
     host: fs01
     kind: smb_share
     share: Finance_Shared
-    path: 'D:\Shares\Finance'
+    path: 'C:\Shares\Finance'
     unc: '\\FS01\Finance_Shared'
     sensitivity: critical
     catalog_ids: [MC-02]
@@ -121,7 +121,7 @@ resources:
     host: fs01
     kind: smb_share
     share: Sales_Shared
-    path: 'D:\Shares\Sales'
+    path: 'C:\Shares\Sales'
     unc: '\\FS01\Sales_Shared'
     sensitivity: medium
     catalog_ids: [MC-09]
@@ -130,7 +130,7 @@ resources:
     host: fs01
     kind: smb_share
     share: Sales_Shared
-    path: 'D:\Shares\Sales\Q4'
+    path: 'C:\Shares\Sales\Q4'
     unc: '\\FS01\Sales_Shared\Q4'
     sensitivity: high
     catalog_ids: [MC-03]
@@ -139,7 +139,7 @@ resources:
     host: fs01
     kind: smb_share
     share: IT_Admin
-    path: 'D:\Shares\IT'
+    path: 'C:\Shares\IT'
     unc: '\\FS01\IT_Admin'
     sensitivity: critical
     catalog_ids: [MC-04, MC-16]
@@ -148,7 +148,7 @@ resources:
     host: fs01
     kind: smb_share
     share: Public
-    path: 'D:\Shares\Public'
+    path: 'C:\Shares\Public'
     unc: '\\FS01\Public'
     sensitivity: low
     # Intended: read-only for every staff subject (grants below). Observed
@@ -159,7 +159,7 @@ resources:
     host: fs01
     kind: smb_share
     share: Engagement
-    path: 'D:\Shares\Engagement'
+    path: 'C:\Shares\Engagement'
     unc: '\\FS01\Engagement'
     sensitivity: low
     catalog_ids: []
@@ -168,7 +168,7 @@ resources:
     host: fs01
     kind: smb_service
     service: smb
-    path: 'D:\Shares'
+    path: 'C:\Shares'
     sensitivity: medium
     catalog_ids: [MC-07, MC-08]
 

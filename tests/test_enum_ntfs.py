@@ -42,8 +42,8 @@ def test_target_relative_path_for_q4() -> None:
     target = NtfsTarget(
         host_id="fs01",
         share="Sales_Shared",
-        full_path="D:\\Shares\\Sales\\Q4",
-        share_path="D:\\Shares\\Sales",
+        full_path="C:\\Shares\\Sales\\Q4",
+        share_path="C:\\Shares\\Sales",
     )
     assert target.relative == "Q4"
     assert target.id == "fs01:Sales_Shared:Q4"
@@ -51,8 +51,8 @@ def test_target_relative_path_for_q4() -> None:
     root = NtfsTarget(
         host_id="fs01",
         share="Sales_Shared",
-        full_path="D:\\Shares\\Sales",
-        share_path="D:\\Shares\\Sales",
+        full_path="C:\\Shares\\Sales",
+        share_path="C:\\Shares\\Sales",
     )
     assert root.relative == ""
     assert root.id == "fs01:Sales_Shared:root"
@@ -92,7 +92,7 @@ def test_enumerator_reads_and_marks_ok(monkeypatch) -> None:
     session = FakeSession()
     entries = NtfsEnumerator().enumerate(
         session,
-        [NtfsTarget(host_id="fs01", share="Public", full_path="D:\\Shares\\Public", share_path="D:\\Shares\\Public")],
+        [NtfsTarget(host_id="fs01", share="Public", full_path="C:\\Shares\\Public", share_path="C:\\Shares\\Public")],
     )
     assert entries[0].acl_status == "ok"
     assert entries[0].ntfs_aces[0].sid == "S-1-1-0"
@@ -103,7 +103,7 @@ def test_enumerator_marks_unavailable_instead_of_raising(monkeypatch) -> None:
     session = FakeSession(fail=True)
     entries = NtfsEnumerator().enumerate(
         session,
-        [NtfsTarget(host_id="fs01", share="Public", full_path="D:\\Shares\\Public")],
+        [NtfsTarget(host_id="fs01", share="Public", full_path="C:\\Shares\\Public")],
     )
     assert entries[0].acl_status == "unavailable"
     assert entries[0].ntfs_aces == []

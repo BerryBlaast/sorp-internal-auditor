@@ -79,7 +79,7 @@ def _policy() -> dict[str, Any]:
                 "host": "fs01",
                 "kind": "smb_share",
                 "share": "HR_Shared",
-                "path": "D:\\Shares\\HR",
+                "path": "C:\\Shares\\HR",
                 "catalog_ids": ["MC-01"],
             },
             {
@@ -87,7 +87,7 @@ def _policy() -> dict[str, Any]:
                 "host": "fs01",
                 "kind": "smb_share",
                 "share": "Sales_Shared",
-                "path": "D:\\Shares\\Sales\\Q4",
+                "path": "C:\\Shares\\Sales\\Q4",
                 "catalog_ids": ["MC-03"],
             },
             {
@@ -155,7 +155,7 @@ def _engine(
         run_dir=tmp_path,
         settings=VerifySettings(run_id="run1"),
         share_roots=share_roots
-        or {"HR_Shared": "D:\\Shares\\HR", "Sales_Shared": "D:\\Shares\\Sales"},
+        or {"HR_Shared": "C:\\Shares\\HR", "Sales_Shared": "C:\\Shares\\Sales"},
     )
 
 

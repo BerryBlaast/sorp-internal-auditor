@@ -5,7 +5,7 @@
   "shares": [
     {
       "name": "HR_Shared",
-      "path": "D:\\Shares\\HR",
+      "path": "C:\\Shares\\HR",
       "inheritance_enabled": true,
       "acl_status": "ok",
       "aces": [
@@ -16,7 +16,7 @@
     },
     {
       "name": "Finance_Shared",
-      "path": "D:\\Shares\\Finance",
+      "path": "C:\\Shares\\Finance",
       "inheritance_enabled": true,
       "acl_status": "ok",
       "aces": [
@@ -26,7 +26,7 @@
     },
     {
       "name": "Sales_Shared",
-      "path": "D:\\Shares\\Sales",
+      "path": "C:\\Shares\\Sales",
       "inheritance_enabled": true,
       "acl_status": "ok",
       "aces": [
@@ -35,7 +35,7 @@
     },
     {
       "name": "Sales_Shared",
-      "path": "D:\\Shares\\Sales\\Q4",
+      "path": "C:\\Shares\\Sales\\Q4",
       "inheritance_enabled": false,
       "acl_status": "ok",
       "aces": [
@@ -44,7 +44,7 @@
     },
     {
       "name": "IT_Admin",
-      "path": "D:\\Shares\\IT",
+      "path": "C:\\Shares\\IT",
       "inheritance_enabled": true,
       "acl_status": "ok",
       "aces": [
@@ -54,7 +54,7 @@
     },
     {
       "name": "Public",
-      "path": "D:\\Shares\\Public",
+      "path": "C:\\Shares\\Public",
       "inheritance_enabled": true,
       "acl_status": "ok",
       "aces": [
@@ -63,7 +63,7 @@
     },
     {
       "name": "Engagement",
-      "path": "D:\\Shares\\Engagement",
+      "path": "C:\\Shares\\Engagement",
       "inheritance_enabled": true,
       "acl_status": "ok",
       "aces": [

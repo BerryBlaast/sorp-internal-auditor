@@ -75,7 +75,7 @@ def test_phase2_ntfs_acl_json_is_consumed_by_phase3(
             return [
                 {
                     "name": "HR_Shared",
-                    "path": r"D:\Shares\HR",
+                    "path": r"C:\Shares\HR",
                     "type": 0,
                     "acl_status": "ok",
                     "aces": [{"sid": "S-1-1-0", "mask": 0x1F01FF, "type": "allow"}],
@@ -356,8 +356,8 @@ def test_ntfs_target_relative_rejects_prefix_collision() -> None:
     target = NtfsTarget(
         host_id="fs01",
         share="Sales",
-        full_path=r"D:\Shares\Sales_Archive",
-        share_path=r"D:\Shares\Sales",
+        full_path=r"C:\Shares\Sales_Archive",
+        share_path=r"C:\Shares\Sales",
     )
     assert target.relative == ""
 
@@ -365,7 +365,7 @@ def test_ntfs_target_relative_rejects_prefix_collision() -> None:
 def test_targets_from_resources_skips_ipc_shares() -> None:
     shares = [
         Share(id="fs01:IPC$", host_id="fs01", name="IPC$", share_type="ipc"),
-        Share(id="fs01:HR", host_id="fs01", name="HR", path=r"D:\Shares\HR", share_type="disk"),
+        Share(id="fs01:HR", host_id="fs01", name="HR", path=r"C:\Shares\HR", share_type="disk"),
     ]
     targets = targets_from_resources(host_id="fs01", shares=shares, resources=[])
     assert [t.share for t in targets] == ["HR"]
