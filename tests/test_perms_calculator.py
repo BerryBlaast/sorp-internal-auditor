@@ -430,8 +430,8 @@ def test_policy_matrix_contains_all_pairs_and_disambiguates_sales(
         if permission["resource"] in {"fs01.sales_shared", "fs01.sales_q4"}
         and permission["subject"] == "sales.user"
     }
-    assert paths[("sales.user", "fs01.sales_shared")] == "D:\\Shares\\Sales"
-    assert paths[("sales.user", "fs01.sales_q4")] == "D:\\Shares\\Sales\\Q4"
+    assert paths[("sales.user", "fs01.sales_shared")] == "C:\\Shares\\Sales"
+    assert paths[("sales.user", "fs01.sales_q4")] == "C:\\Shares\\Sales\\Q4"
 
 
 # ---------------------------------------------------------------------------

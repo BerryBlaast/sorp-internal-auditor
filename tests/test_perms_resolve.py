@@ -67,8 +67,8 @@ def test_resolve_sales_paths_disambiguated(
 
     assert shared.status == "ok"
     assert q4.status == "ok"
-    assert shared.acl_path == "D:\\Shares\\Sales"
-    assert q4.acl_path == "D:\\Shares\\Sales\\Q4"
+    assert shared.acl_path == "C:\\Shares\\Sales"
+    assert q4.acl_path == "C:\\Shares\\Sales\\Q4"
     assert shared.acl_path != q4.acl_path
     assert shared.inheritance_enabled is True
     assert q4.inheritance_enabled is False
@@ -114,14 +114,14 @@ def test_resolve_path_suffix_matching(enum_fixture: Callable[[str], str]) -> Non
         resource, shares=shares, ntfs=ntfs, printers=[]
     )
     assert resolved.status == "ok"
-    assert resolved.acl_path == "D:\\Shares\\Sales\\Q4"
+    assert resolved.acl_path == "C:\\Shares\\Sales\\Q4"
 
 
 def test_path_matching_is_case_insensitive() -> None:
-    assert path_matches("D:\\Shares\\Sales\\Q4", "d:\\shares\\sales\\q4")
-    assert path_matches("D:\\Shares\\Sales\\Q4", "\\q4")
-    assert not path_matches("D:\\Shares\\Sales", "\\Q4")
-    assert normalize_windows_path("D:/Shares/Sales/Q4/") == "d:\\shares\\sales\\q4"
+    assert path_matches("C:\\Shares\\Sales\\Q4", "c:\\shares\\sales\\q4")
+    assert path_matches("C:\\Shares\\Sales\\Q4", "\\q4")
+    assert not path_matches("C:\\Shares\\Sales", "\\Q4")
+    assert normalize_windows_path("C:/Shares/Sales/Q4/") == "c:\\shares\\sales\\q4"
 
 
 # ---------------------------------------------------------------------------

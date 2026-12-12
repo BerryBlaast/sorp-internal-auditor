@@ -76,7 +76,7 @@ def test_perms_runs_without_kill_switch(
     assert payload["summary"]["pairs"] > 0
     assert any(
         permission["resource"] == "fs01.sales_q4"
-        and permission["acl_path"] == "D:\\Shares\\Sales\\Q4"
+        and permission["acl_path"] == "C:\\Shares\\Sales\\Q4"
         for permission in payload["permissions"]
     )
 

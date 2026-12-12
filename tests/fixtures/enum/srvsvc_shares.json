@@ -5,7 +5,7 @@
   "shares": [
     {
       "name": "HR_Shared",
-      "path": "D:\\Shares\\HR",
+      "path": "C:\\Shares\\HR",
       "remark": "HR shared",
       "type": "disk",
       "acl_status": "ok",
@@ -16,7 +16,7 @@
     },
     {
       "name": "Finance_Shared",
-      "path": "D:\\Shares\\Finance",
+      "path": "C:\\Shares\\Finance",
       "remark": "Finance shared",
       "type": "disk",
       "acl_status": "ok",
@@ -27,7 +27,7 @@
     },
     {
       "name": "Sales_Shared",
-      "path": "D:\\Shares\\Sales",
+      "path": "C:\\Shares\\Sales",
       "remark": "Sales shared",
       "type": "disk",
       "acl_status": "ok",
@@ -38,7 +38,7 @@
     },
     {
       "name": "IT_Admin",
-      "path": "D:\\Shares\\IT",
+      "path": "C:\\Shares\\IT",
       "remark": "IT only",
       "type": "disk",
       "acl_status": "ok",
@@ -50,7 +50,7 @@
     },
     {
       "name": "Public",
-      "path": "D:\\Shares\\Public",
+      "path": "C:\\Shares\\Public",
       "remark": "Public read-only intended",
       "type": "disk",
       "acl_status": "ok",
@@ -60,7 +60,7 @@
     },
     {
       "name": "Engagement",
-      "path": "D:\\Shares\\Engagement",
+      "path": "C:\\Shares\\Engagement",
       "remark": "Consultant drop",
       "type": "disk",
       "acl_status": "ok",
