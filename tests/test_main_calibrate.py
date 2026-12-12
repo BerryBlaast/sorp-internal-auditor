@@ -76,7 +76,7 @@ def test_verify_calibrate_calls_run_calibration(
     printer_payload = _json_fixture(repo_root, "enum", "win_printers.json")
 
     monkeypatch.setattr(calibrate, "capture_nmap", lambda *a, **k: nmap_xml)
-    monkeypatch.setattr(calibrate, "capture_signing", lambda *a, **k: "required")
+    monkeypatch.setattr(calibrate, "capture_signing", lambda *a, **k: "enabled_not_required")
     monkeypatch.setattr(calibrate, "capture_acl", lambda *a, **k: ntfs_payload)
     monkeypatch.setattr(calibrate, "capture_printers", lambda *a, **k: printer_payload)
 

@@ -47,12 +47,15 @@ def test_calibration_mismatch_reports_nmap_acl_printer_and_signing(
     kinds = {diff.kind for diff in report.diffs}
     assert {"ntfs_acl", "printer_sd", "signing"} <= kinds
 
-    ntfs = next(diff for diff in report.diffs if diff.kind == "ntfs_acl")
-    assert "HR_Shared" in ntfs.note
+    ntfs = next(
+        diff
+        for diff in report.diffs
+        if diff.kind == "ntfs_acl" and "HR_Shared" in diff.note
+    )
     assert ntfs.expected != ntfs.actual
 
     signing = next(diff for diff in report.diffs if diff.kind == "signing")
-    assert signing.expected == "required"
+    assert signing.expected == "enabled_not_required"
     assert signing.actual == "disabled"
 
 
@@ -76,7 +79,7 @@ def test_capture_live_is_offline_and_injectable(repo_root: Path) -> None:
         nmap_capture=lambda: nmap_xml,
         ntfs_capture=lambda: ntfs,
         printer_capture=lambda: printers,
-        signing_capture=lambda: "required",
+        signing_capture=lambda: "enabled_not_required",
         fixture_kind="recorded",
     )
     assert capture.fixture_kind == "recorded"

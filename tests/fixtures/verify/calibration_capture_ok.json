@@ -6,6 +6,6 @@
   "ntfs_payload_file": "tests/fixtures/enum/ntfs_aces.json",
   "printer_payload_file": "tests/fixtures/enum/win_printers.json",
   "samba_payload": null,
-  "signing_state": "required",
+  "signing_state": "enabled_not_required",
   "note": "Samba capture intentionally absent; A48 remains open"
 }

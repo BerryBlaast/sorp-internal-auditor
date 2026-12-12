@@ -56,7 +56,7 @@ def test_phase2_ntfs_acl_json_is_consumed_by_phase3(
 
     domain_sid = policy["lab_constants"]["domain_sid"]
     hr_user_sid = f"{domain_sid}-1101"
-    hr_grp_sid = f"{domain_sid}-1201"
+    hr_grp_sid = f"{domain_sid}-1103"
 
     class FakeIdentitySource:
         def fetch(self, credential: Any) -> dict[str, Any]:
@@ -254,7 +254,8 @@ def test_probe_signing_reads_security_mode_when_isSigningEnabled_absent(
     class RealLikeConn:
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             self.manual = kwargs.get("manualNegotiate")
-            self._SMBConnection = MagicMock(_Connection={"SecurityMode": 0x01})
+            # Real impacket SMB3 stores the server's negotiate SecurityMode here.
+            self._SMBConnection = MagicMock(_Connection={"ServerSecurityMode": 0x01})
 
         def negotiateSession(self) -> None:
             pass
@@ -263,7 +264,8 @@ def test_probe_signing_reads_security_mode_when_isSigningEnabled_absent(
             return b"3.1.1"
 
         def isSigningRequired(self) -> bool:
-            return False
+            # impacket hardcodes True for SMB 3.1.1; the server mode must win.
+            return True
 
         def close(self) -> None:
             pass

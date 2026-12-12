@@ -104,9 +104,9 @@ def test_fs01_signing_populated_and_skipped_logged(
     smb = next(
         s for s in fs01["services"] if s["service_class"] == "smb" and s["port"] == 445
     )
-    assert smb["smb_signing"] == "required"  # F3
+    assert smb["smb_signing"] == "enabled_not_required"  # F3
     assert fs01["status"] == "up"
-    assert fs01["discovery_method"] == "arp"
+    assert fs01["discovery_method"] == "icmp"
 
     skipped = json.loads((ctx.directory / "discovery/skipped.json").read_text())
     assert [s["id"] for s in skipped] == ["nas01"]

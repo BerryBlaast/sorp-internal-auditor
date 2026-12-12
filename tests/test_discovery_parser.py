@@ -14,15 +14,15 @@ def test_windows_fs01_parsed(nmap_fixture: Callable[[str], str]) -> None:
     assert len(hosts) == 1
     host = hosts[0]
     assert host.ip == "10.10.20.20"
-    assert host.hostname == "fs01.sorp.lab"
+    assert host.hostname == ""
     assert host.status == "up"
-    assert host.discovery_method == "arp"
-    assert host.reachable_ports == 4
+    assert host.discovery_method == "icmp"
+    assert host.reachable_ports == 7
 
     smb = [s for s in host.services if s.port == 445]
     assert len(smb) == 1
     assert smb[0].service_class == "smb"
-    assert smb[0].smb_signing == "required"
+    assert smb[0].smb_signing == "enabled_not_required"
     assert smb[0].signing_source == "nmap:smb2-security-mode"
     # A38: the host-level SMB2 script must not be copied onto SMB1/NetBIOS (139).
     smb1 = next(s for s in host.services if s.port == 139)

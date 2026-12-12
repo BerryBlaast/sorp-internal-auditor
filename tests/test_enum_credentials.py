@@ -33,7 +33,7 @@ def test_ldap_credential_is_read_only() -> None:
         subjects=["svc_ldap"],
     )
     assert creds["svc_ldap"].read_only is True
-    assert creds["svc_ldap"].bind_dn == "CN=svc_ldap,OU=Service Accounts,DC=corp,DC=local"
+    assert creds["svc_ldap"].bind_dn == "CN=svc_ldap,CN=Users,DC=corp,DC=local"
 
 
 def test_missing_credential_names_env_var_but_never_a_value() -> None:

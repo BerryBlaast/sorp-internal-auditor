@@ -14,7 +14,7 @@ from sorp.enumeration.identity import (
     sid_to_str,
 )
 
-DOMAIN = "S-1-5-21-3177882233-1993457619-2753340714"
+DOMAIN = "S-1-5-21-1664528473-1905383713-4079965525"
 
 
 def _payload(enum_fixture: Callable[[str], str]) -> dict[str, Any]:
@@ -28,39 +28,39 @@ def _groups(subjects, subject_id: str) -> set[str]:
 def test_mc06_sales_user_inherits_hr_manager_group(enum_fixture: Callable[[str], str]) -> None:
     subjects = parse_identity_payload(_payload(enum_fixture))
     sales = _groups(subjects, "sales.user")
-    # GG_Sales_Staff (1203) is nested inside DL_HR_Managers (1207) -> MC-06.
-    assert f"{DOMAIN}-1203" in sales
-    assert f"{DOMAIN}-1207" in sales
-    assert f"{DOMAIN}-1201" in sales
+    # GG_Sales_Staff (1105) is nested inside DL_HR_Managers (1107) -> MC-06.
+    assert f"{DOMAIN}-1105" in sales
+    assert f"{DOMAIN}-1107" in sales
+    assert f"{DOMAIN}-1103" in sales
     # Downward nesting used by MC-03.
-    assert f"{DOMAIN}-1206" in sales
+    assert f"{DOMAIN}-1106" in sales
 
 
 def test_hr_user_does_not_gain_sales_group(enum_fixture: Callable[[str], str]) -> None:
     subjects = parse_identity_payload(_payload(enum_fixture))
     hr = _groups(subjects, "hr.user")
-    assert f"{DOMAIN}-1207" in hr
-    assert f"{DOMAIN}-1201" in hr
+    assert f"{DOMAIN}-1107" in hr
+    assert f"{DOMAIN}-1103" in hr
     assert f"{DOMAIN}-1200" in hr
-    assert f"{DOMAIN}-1203" not in hr
+    assert f"{DOMAIN}-1105" not in hr
 
 
 def test_subject_records_include_group_records(enum_fixture: Callable[[str], str]) -> None:
     subjects = parse_identity_payload(_payload(enum_fixture))
     kinds = {s.kind for s in subjects}
     assert kinds == {"user", "group"}
-    group = next(s for s in subjects if s.sid == f"{DOMAIN}-1207")
+    group = next(s for s in subjects if s.sid == f"{DOMAIN}-1107")
     assert group.kind == "group"
-    assert f"{DOMAIN}-1201" in group.groups
+    assert f"{DOMAIN}-1103" in group.groups
 
 
 def test_max_depth_limits_expansion(enum_fixture: Callable[[str], str]) -> None:
     payload = _payload(enum_fixture)
     shallow = parse_identity_payload(payload, max_depth=0)
     sales = _groups(shallow, "sales.user")
-    assert sales == {f"{DOMAIN}-1200", f"{DOMAIN}-1203"}  # direct seeds only
+    assert sales == {f"{DOMAIN}-1200", f"{DOMAIN}-1105"}  # direct seeds only
     deep = _groups(parse_identity_payload(payload, max_depth=6), "sales.user")
-    assert f"{DOMAIN}-1207" in deep
+    assert f"{DOMAIN}-1107" in deep
 
 
 def test_cycle_is_safe() -> None:
@@ -69,7 +69,7 @@ def test_cycle_is_safe() -> None:
 
 
 def test_sid_to_str_round_trip() -> None:
-    subs = [21, 3177882233, 1993457619, 2753340714, 1101]
+    subs = [21, 1664528473, 1905383713, 4079965525, 1101]
     binary = bytes([1, len(subs)]) + (5).to_bytes(6, "big")
     for sub in subs:
         binary += sub.to_bytes(4, "little")

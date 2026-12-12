@@ -23,7 +23,7 @@ from sorp.perms.resolve import (
     resolve_resource_to_acl,
 )
 
-DOMAIN = "S-1-5-21-3177882233-1993457619-2753340714"
+DOMAIN = "S-1-5-21-1664528473-1905383713-4079965525"
 
 
 def _policy(repo_root: Path) -> dict[str, Any]:
@@ -138,9 +138,9 @@ def test_subject_index_trusts_phase2_transitive_groups(
     index = SubjectIndex.build(subjects)
 
     sales_sids = index.sids_for("sales.user")
-    assert f"{DOMAIN}-1203" in sales_sids  # direct
-    assert f"{DOMAIN}-1206" in sales_sids  # downward nesting (MC-03)
-    assert f"{DOMAIN}-1207" in sales_sids  # managers nesting (MC-06)
+    assert f"{DOMAIN}-1105" in sales_sids  # direct (GG_Sales_Staff)
+    assert f"{DOMAIN}-1106" in sales_sids  # downward nesting (MC-03)
+    assert f"{DOMAIN}-1107" in sales_sids  # managers nesting (MC-06)
     assert EVERYONE_SID in sales_sids
     assert AUTHENTICATED_USERS_SID in sales_sids
 

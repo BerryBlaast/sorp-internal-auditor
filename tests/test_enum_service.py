@@ -320,4 +320,4 @@ def test_identity_fallback_uses_second_source(
 
     identities = json.loads((ctx.directory / "enumeration" / "identities.json").read_text())
     sales = next(s for s in identities["subjects"] if s["id"] == "sales.user")
-    assert "S-1-5-21-3177882233-1993457619-2753340714-1207" in sales["groups"]
+    assert "S-1-5-21-1664528473-1905383713-4079965525-1107" in sales["groups"]
