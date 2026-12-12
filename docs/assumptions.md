@@ -23,7 +23,7 @@ invalidated, the affected phases are listed so the blast radius is explicit.
 | A9 | One network MFP (`MFP01`) with IPP 631 + RAW 9100 | Needed for the "open IPP/RAW" catalog entry | Remove MC-11 |
 | A10 | Read-only LDAP bind account `svc_ldap` available | Stated | Fallback to `net group` / `wbinfo` |
 | A11 | Flat `/24` lab VLAN `10.10.20.0/24`, gateway `.1`, no internet egress | Isolation requirement | Re-address all configs |
-| A12 | Domain SID `S-1-5-21-3177882233-1993457619-2753340714`; orphan RID `1999` | Deterministic ground truth for orphaned-SID test | Regenerate `groundtruth/sids.json` |
+| A12 | Domain SID `S-1-5-21-3177882233-1993457619-2753340714`; orphan RID `1999` | Deterministic ground truth for orphaned-SID test. **Superseded by A55** after real fs01 capture (domain `corp.local`, orphan RID `1116`) | Regenerate `groundtruth/sids.json` |
 | A13 | All lab business documents are synthetic and tagged `SORP-SYNTHETIC` | Ethics constraint | Stop run |
 | A14 | `it.admin` is a test subject modelling an over-privileged builder | Needed for high-privilege comparison | Re-define privilege tiers |
 
@@ -88,7 +88,7 @@ invalidated, the affected phases are listed so the blast radius is explicit.
 | ID | Decision | Source |
 |---|---|---|
 | A39 | Printer queue ACLs on impacket 0.13.1: `rprn.hRpcOpenPrinter` is available but no structured `hRpcGetPrinter`. Phase 2 attempts the read and records `acl_status="unavailable"` on failure; the run continues and the gap is listed in `summary.json#evidence_gaps`. MC-10 is therefore an explicit evidence gap in this build, never a silent pass | Q4 |
-| A40 | Credential variables use the **`SORP_CRED_*`** prefix, matching `config/targets.yaml#credentials` and `config/lab.ini#secrets`. `.env.example` is the only `.env*` file allowed by `.gitignore` (negation `!.env.example`); it contains names and blank values only, never a secret. Values are read only from the process environment | C3 |
+| A40 | Credential variables use the **`SORP_CRED_*`** prefix, matching `config/targets.yaml#credentials` and `config/lab.ini#secrets`. `.env.example` is the only `.env*` file allowed by `.gitignore` (negation `!.env.example`); it contains names and blank values only, never a secret. Values are read only from the process environment. **Superseded by A52** (exact name is now `SORP_CRED_<SUBJECT>_PASSWORD`) | C3 |
 | A41 | Process note (SN1): `tests/test_discovery_service.py` was edited without being on the approved Phase 2 file list. The selector now requires `port == 445`; the assertion was made more specific, not weaker. Acknowledged, not reverted. Rule going forward: any test file outside the approved modified list must be requested at the gate before editing | Gate review |
 
 ## J. Kill-switch remediation
@@ -122,3 +122,20 @@ nmap, SMB, LDAP, or HTTP. Covered by `tests/test_runtime.py`.
 | BQ3 | **Printer probes are read-only.** Phase 4 connects and reads queue properties only. `print` and `manage` are `not_verifiable` / `not_probed` with the Phase 3 expectation preserved; no job, driver, pause, or resume call is made | R9/R10 / BQ3 |
 | BQ4 | **Canaries are pre-provisioned by the lab build.** SORP reads the existing `read-canary.txt` and may create/delete only its own canaries under `_sorp_sandbox/verify_write_test/` | BQ4 |
 | BQ5 | **Observation contract.** `verify/observations.jsonl` is the canonical append-only record; `verify/summary.json` is derived. Every row carries `obs_id, subject, resource, op, expected, observed, evidence_path, timestamp_utc, catalog_ids, error, reason, match` and is validated on construction | BQ5 |
+
+## M. A49 pre-calibration corrections
+
+| ID | Decision | Source |
+|---|---|---|
+| A52 | **Credential env-var scheme is `SORP_CRED_<SUBJECT>_PASSWORD`** (for example `SORP_CRED_HR_USER_PASSWORD`, `SORP_CRED_IT_ADMIN_PASSWORD`). This supersedes A40 (`SORP_ACCT_*`) and the interim unsuffixed `SORP_CRED_<SUBJECT>` form. All credentials are loaded from environment variables; no secrets live in files, and `.env.example` carries names plus placeholder values only | A49 prep / C3 |
+| A53 | **`config/targets.yaml` credential usernames use the `CORP\` prefix**, matching the real AD NetBIOS name on `fs01` (`corp.local`). `SORP\` was a Phase-0 placeholder that was never validated against real AD; corrected during A49 preparation | A49 prep |
+| A54 | **`svc_ldap` bind DN is `CN=svc_ldap,OU=Service Accounts,DC=corp,DC=local`** (real domain `corp.local`). Verify with `Get-ADUser svc_ldap | Select DistinguishedName` on `fs01` before relying on the LDAP path; the SAMR fallback works regardless. **Superseded by A58**: the real DN is `CN=svc_ldap,CN=Users,DC=corp,DC=local` | A49 prep |
+
+## N. A49 fixture regeneration
+
+| ID | Decision | Source |
+|---|---|---|
+| A55 | **Phase 2 fixtures regenerated from the real `fs01` capture at A49.** `tests/fixtures/enum/ntfs_aces.json` now carries the exact seven share ACLs read from `fs01` (including inherited Windows defaults: `SYSTEM`, `CREATOR OWNER`, `BUILTIN\Administrators`, `BUILTIN\Users`), and `tests/fixtures/nmap/windows_fs01.xml` carries the real seven open ports with SMB 3.1.1 `enabled_not_required`. The prior domain SID `S-1-5-21-3177882233-1993457619-2753340714` (`sorp.lab`) was fictional; the real domain is `corp.local` with SID `S-1-5-21-1664528473-1905383713-4079965525`. Verified ACL RIDs: `GG_HR_Staff -1103`, `GG_Finance_Staff -1104`, `GG_Sales_Staff -1105`, `GG_Sales_EMEA -1106`, `DL_HR_Managers -1107`, `GG_IT_Admins -1108`, deleted `GG_Orphan_Test -1116`. `srvsvc_shares.json` was mechanically remapped because the A49 bundle has no share-DACL capture. User RIDs were not part of the capture and were reassigned to non-colliding values (`-1109..-1112`); `GG_AllStaff -1200` and `GG_Consultants -1205` were not observed and retain their prior RIDs pending a dedicated identity capture. Fixtures are now labelled **recorded** (A47 honesty standard), not reconstructed | A49 / A55 |
+| A56 | **Printer queue names are `SORP-HR` and `SORP-FIN`**, matching real `fs01`; prior `HR-Printer-01` / `FIN-Printer-01` were placeholders. Both queue ACL reads return `acl_status="unavailable"` with no ACEs (A39), so MC-10 remains an explicit evidence gap, never a silent pass | A49 / A56 |
+| A57 | **A49 exit gate satisfied after fixture regeneration.** Calibration against the real capture now matches `nmap_hosts` (host `10.10.20.20`, seven services), `ntfs_acl` (all seven shares), `signing` (`enabled_not_required`), and `printer_sd` (both queues unavailable by A39); `samba_acl` remains `structural_expected` under A48. The signing probe now reads the server's SMB2/3 negotiate `SecurityMode` rather than impacket's `isSigningRequired()`, which hardcodes `True` for dialect 3.1.1. Phase 4 is complete; Phase 5 may open | A49 / A57 |
+| A58 | **`svc_ldap` was created on `fs01` as `CN=svc_ldap,CN=Users,DC=corp,DC=local`** during A49 preparation. The A54 `OU=Service Accounts` path was fictional; `config/targets.yaml` and its credential test now use `CN=Users` | A49 / A58 |

@@ -20,13 +20,15 @@ def _payload(enum_fixture: Callable[[str], str]) -> dict[str, Any]:
     return json.loads(enum_fixture("win_printers.json"))
 
 
-def test_printer_fixture_marks_unavailable_and_keeps_ok_acl(enum_fixture: Callable[[str], str]) -> None:
+def test_printer_fixture_marks_both_queues_unavailable(
+    enum_fixture: Callable[[str], str],
+) -> None:
     printers = {p.name: p for p in parse_printer_payload(_payload(enum_fixture), host_id="fs01")}
-    assert printers["HR-Printer-01"].acl_status == "ok"
-    assert printers["HR-Printer-01"].aces[0].sid == "S-1-1-0"
-    assert printers["HR-Printer-01"].aces[0].mask == 983052
-    assert printers["FIN-Printer-01"].acl_status == "unavailable"
-    assert printers["FIN-Printer-01"].aces == []
+    assert set(printers) == {"SORP-HR", "SORP-FIN"}
+    assert printers["SORP-HR"].acl_status == "unavailable"
+    assert printers["SORP-HR"].aces == []
+    assert printers["SORP-FIN"].acl_status == "unavailable"
+    assert printers["SORP-FIN"].aces == []
 
 
 def test_printer_ports_are_metadata_only(enum_fixture: Callable[[str], str]) -> None:
@@ -38,19 +40,19 @@ def test_printer_ports_are_metadata_only(enum_fixture: Callable[[str], str]) -> 
 
 class FakeReader:
     def read(self, session: Any, queue: str) -> list[Ace]:
-        if queue == "FIN-Printer-01":
+        if queue == "SORP-FIN":
             raise RuntimeError("rprn SD unavailable")
         return [Ace(sid="S-1-1-0", name="Everyone", mask=983052, source="rprn")]
 
 
 def test_enumerator_records_evidence_gap_without_failing() -> None:
     printers = WindowsPrinterEnumerator(acl_reader=FakeReader()).enumerate(
-        object(), ["HR-Printer-01", "FIN-Printer-01"], host_id="fs01", interfaces=[445]
+        object(), ["SORP-HR", "SORP-FIN"], host_id="fs01", interfaces=[445]
     )
     by_name = {p.name: p for p in printers}
-    assert by_name["HR-Printer-01"].acl_status == "ok"
-    assert by_name["FIN-Printer-01"].acl_status == "unavailable"
-    assert by_name["FIN-Printer-01"].aces == []
+    assert by_name["SORP-HR"].acl_status == "ok"
+    assert by_name["SORP-FIN"].acl_status == "unavailable"
+    assert by_name["SORP-FIN"].aces == []
 
 
 def test_http_paths_are_role_and_port_specific() -> None:

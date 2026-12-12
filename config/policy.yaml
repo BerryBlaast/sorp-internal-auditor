@@ -23,74 +23,74 @@ sensitivity_weights:
   critical: 4
 
 lab_constants:
-  domain_sid: S-1-5-21-3177882233-1993457619-2753340714
-  orphan_sid: S-1-5-21-3177882233-1993457619-2753340714-1999
+  domain_sid: S-1-5-21-1664528473-1905383713-4079965525
+  orphan_sid: S-1-5-21-1664528473-1905383713-4079965525-1116
   everyone_sid: S-1-1-0
   authenticated_users_sid: S-1-5-11
-  guest_sid: S-1-5-21-3177882233-1993457619-2753340714-501
+  guest_sid: S-1-5-21-1664528473-1905383713-4079965525-501
 
 subjects:
   - id: hr.user
-    account: 'SORP\hr.user'
+    account: 'CORP\hr.user'
     display_name: Riya Nair
     department: HR
     role: staff
     privilege: standard
     unix_user: hruser
     groups: [DL_HR_Managers, GG_HR_Staff, GG_AllStaff, Domain Users]
-    credential_env: SORP_CRED_HR_USER
+    credential_env: SORP_CRED_HR_USER_PASSWORD
 
   - id: fin.user
-    account: 'SORP\fin.user'
+    account: 'CORP\fin.user'
     display_name: Marco Silva
     department: Finance
     role: staff
     privilege: standard
     unix_user: finuser
     groups: [GG_Finance_Staff, GG_AllStaff, Domain Users]
-    credential_env: SORP_CRED_FIN_USER
+    credential_env: SORP_CRED_FIN_USER_PASSWORD
 
   - id: sales.user
-    account: 'SORP\sales.user'
+    account: 'CORP\sales.user'
     display_name: Dana Okafor
     department: Sales
     role: staff
     privilege: standard
     unix_user: salesuser
     groups: [GG_Sales_Staff, GG_Sales_EMEA, GG_AllStaff, Domain Users]
-    credential_env: SORP_CRED_SALES_USER
+    credential_env: SORP_CRED_SALES_USER_PASSWORD
 
   - id: it.admin
-    account: 'SORP\it.admin'
+    account: 'CORP\it.admin'
     display_name: Ivan Petrov
     department: IT
     role: admin
     privilege: elevated
     unix_user: itadmin
     groups: [GG_IT_Admins, GG_AllStaff, Domain Admins, Domain Users]
-    credential_env: SORP_CRED_IT_ADMIN
+    credential_env: SORP_CRED_IT_ADMIN_PASSWORD
 
   - id: consultant
-    account: 'SORP\consultant'
+    account: 'CORP\consultant'
     display_name: Casey Lin
     department: Consultant
     role: consultant
     privilege: consultant
     unix_user: consultant
     groups: [GG_Consultants, GG_AllStaff, Domain Users]
-    credential_env: SORP_CRED_CONSULTANT
+    credential_env: SORP_CRED_CONSULTANT_PASSWORD
 
   - id: svc_ldap
-    account: 'SORP\svc_ldap'
+    account: 'CORP\svc_ldap'
     display_name: LDAP Reader
     department: Service
     role: service
     privilege: service
     groups: [Domain Users]
-    credential_env: SORP_CRED_SVC_LDAP
+    credential_env: SORP_CRED_SVC_LDAP_PASSWORD
 
   - id: guest
-    account: 'SORP\Guest'
+    account: 'CORP\Guest'
     display_name: Guest
     department: Service
     role: guest
@@ -175,8 +175,8 @@ resources:
   - id: fs01.printer_hr
     host: fs01
     kind: printer
-    queue: HR-Printer-01
-    unc: '\\FS01\HR-Printer-01'
+    queue: SORP-HR
+    unc: '\\FS01\SORP-HR'
     interfaces: [445]
     sensitivity: medium
     catalog_ids: [MC-10]
@@ -184,8 +184,8 @@ resources:
   - id: fs01.printer_fin
     host: fs01
     kind: printer
-    queue: FIN-Printer-01
-    unc: '\\FS01\FIN-Printer-01'
+    queue: SORP-FIN
+    unc: '\\FS01\SORP-FIN'
     interfaces: [445]
     sensitivity: medium
     catalog_ids: []

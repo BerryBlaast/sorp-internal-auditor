@@ -28,14 +28,18 @@ def test_ntfs_fixture_preserves_orphan_and_inheritance(enum_fixture: Callable[[s
         _payload(enum_fixture), host_id="fs01"
     )}
     it_admin = next(e for k, e in entries.items() if k.startswith("IT_Admin:"))
-    orphan = next(a for a in it_admin.ntfs_aces if a.sid.endswith("-1999"))
+    orphan = next(a for a in it_admin.ntfs_aces if a.sid.endswith("-1116"))
     assert orphan.resolved is False
     assert orphan.mask == 2032127
 
+    inherited = next(
+        a for a in it_admin.ntfs_aces if a.inherited and a.sid == "S-1-5-32-544"
+    )
+    assert inherited.inheritance == ["CI", "INHERITED", "OI"]
+
     hr = next(e for k, e in entries.items() if k.startswith("HR_Shared:"))
-    inherited = next(a for a in hr.ntfs_aces if a.inherited)
-    assert inherited.sid.endswith("-512")
-    assert inherited.inheritance == ["CI", "OI"]
+    admins = next(a for a in hr.ntfs_aces if a.sid.endswith("-512"))
+    assert admins.inherited is False
 
 
 def test_target_relative_path_for_q4() -> None:

@@ -34,7 +34,7 @@ runs/<run_id>/enumeration/summary.json
 
 Only the policy test accounts from `config/targets.yaml` are used. `it.admin` is the
 default enumerator (Q1 audit identity); `svc_ldap` is the read-only identity bind.
-Passwords are read from `SORP_CRED_*` environment variables and never written to an
+Passwords are read from `SORP_CRED_<SUBJECT>_PASSWORD` environment variables and never written to an
 artifact, a log line, or `repr()` (A40).
 
 ## 3. Artifacts

@@ -290,7 +290,7 @@ def _run_calibration_cli(
     if credential is None:
         raise VerifyError(
             "calibration requires the it.admin credential "
-            "(set SORP_CRED_IT_ADMIN in the operator shell)"
+            "(set SORP_CRED_IT_ADMIN_PASSWORD in the operator shell)"
         )
 
     resources = list(policy.get("resources", []) or [])

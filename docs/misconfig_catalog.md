@@ -31,7 +31,7 @@ unauthenticated enumeration.
 | MC-01 | live | fs01 | `fs01.hr_shared` | HR + IT only | Share ACL `Everyone: Full Control`, masked by HR-only NTFS | Medium | ◐ | B.3 |
 | MC-02 | live | fs01 | `fs01.finance_shared` | Finance + IT only | NTFS grants `Authenticated Users: Modify` (inverse of MC-01) | Critical | ○ | B.4 |
 | MC-03 | live | fs01 | `fs01.sales_q4` | IT only (managers via exception, not modelled) | Broken inheritance + `GG_Sales_EMEA: Modify` on `Q4` | High | ○ | B.3 |
-| MC-04 | live | fs01 | `fs01.it_admin` | IT only | Orphaned SID `…-1999` (deleted group) has Full Control | Medium | ◐ | B.4 |
+| MC-04 | live | fs01 | `fs01.it_admin` | IT only | Orphaned SID `…-1116` (deleted group) has Full Control | Medium | ◐ | B.4 |
 | MC-05 | live | fs01 | `fs01.public` | All staff read-only (`list,read`) | `Everyone: Full Control` at share and NTFS | Medium | ● | B.3 |
 | MC-06 | live | fs01 | `fs01.hr_shared` | HR + IT only | Nested-group leak: `DL_HR_Managers ⊃ GG_Sales_Staff`, ACE grants Managers | High | ○ | B.2 |
 | MC-07 | live | fs01 | `fs01.smb_service` | No anonymous access | Guest enabled, `RestrictNullSessAccess=0` | High | ● | B.4 |

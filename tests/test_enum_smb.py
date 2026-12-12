@@ -46,7 +46,7 @@ def test_mc01_share_acl_is_raw_and_named(enum_fixture: Callable[[str], str]) -> 
 def test_mc04_orphan_sid_is_preserved_unresolved(enum_fixture: Callable[[str], str]) -> None:
     shares = {s.name: s for s in parse_shares_payload(_payload(enum_fixture), host_id="fs01")}
     orphan = next(
-        a for a in shares["IT_Admin"].aces if a.sid.endswith("-1999")
+        a for a in shares["IT_Admin"].aces if a.sid.endswith("-1116")
     )
     assert orphan.name == ""
     assert orphan.resolved is False
@@ -122,13 +122,13 @@ def test_security_descriptor_maps_allow_deny_and_inheritance(monkeypatch) -> Non
             {
                 "type": 0,
                 "flags": 0x03,
-                "sid": "S-1-5-21-3177882233-1993457619-2753340714-1202",
+                "sid": "S-1-5-21-1664528473-1905383713-4079965525-1104",
                 "mask": 1245631,
             },
             {
                 "type": 1,
                 "flags": 0x10,
-                "sid": "S-1-5-21-3177882233-1993457619-2753340714-1999",
+                "sid": "S-1-5-21-1664528473-1905383713-4079965525-1116",
                 "mask": 2032127,
             },
         ],
@@ -139,4 +139,4 @@ def test_security_descriptor_maps_allow_deny_and_inheritance(monkeypatch) -> Non
     assert aces[0].name == ""
     assert aces[0].resolved is False
     assert aces[1].inherited is True
-    assert aces[1].sid.endswith("-1999")
+    assert aces[1].sid.endswith("-1116")

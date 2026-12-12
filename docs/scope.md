@@ -103,7 +103,7 @@ runs/<run_id>/
 
 ## 8. Accounts and secrets
 
-- Credentials live **only** in the operator environment as `SORP_CRED_<SUBJECT>`; never in
+- Credentials live **only** in the operator environment as `SORP_CRED_<SUBJECT>_PASSWORD`; never in
   code, YAML, INI, git, or logs.
 - `svc_ldap` is a read-only bind account (no write delegation) used solely for group
   resolution in Phase 2/3.

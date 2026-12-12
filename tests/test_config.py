@@ -108,3 +108,22 @@ def test_real_ini_loads() -> None:
     parser = load_ini(ROOT / "config/lab.ini")
     assert parser.get("discovery", "nmap") == "nmap"
     assert parser.get("secrets", "provider") == "env"
+
+
+def test_credentials_use_corp_prefix() -> None:
+    cfg = load_targets(ROOT / "config/targets.yaml")
+    accounts = (cfg.raw or {})["credentials"]["accounts"]
+    assert len(accounts) == 6
+    for account in accounts:
+        assert account["username"].startswith("CORP\\"), account
+
+
+def test_credential_env_names_use_password_suffix() -> None:
+    cfg = load_targets(ROOT / "config/targets.yaml")
+    accounts = (cfg.raw or {})["credentials"]["accounts"]
+    assert len(accounts) == 6
+    for account in accounts:
+        env_name = account.get("env")
+        assert env_name, account
+        assert env_name.startswith("SORP_CRED_"), account
+        assert env_name.endswith("_PASSWORD"), account

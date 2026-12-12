@@ -24,7 +24,7 @@ from sorp.perms.resolve import (
     resolve_resource_to_acl,
 )
 
-DOMAIN = "S-1-5-21-3177882233-1993457619-2753340714"
+DOMAIN = "S-1-5-21-1664528473-1905383713-4079965525"
 
 
 # ---------------------------------------------------------------------------
@@ -140,7 +140,7 @@ def _intended(policy: dict[str, Any], subject_id: str, resource_id: str) -> set[
 def test_r1_deny_wins_regardless_of_ace_order() -> None:
     allow = _ace(f"{DOMAIN}-1101", 0x1F01FF)
     deny = _ace(f"{DOMAIN}-1101", 0x1, access_type="deny")
-    subject = Subject(id="u", sid=f"{DOMAIN}-1101", groups=[f"{DOMAIN}-1201"])
+    subject = Subject(id="u", sid=f"{DOMAIN}-1101", groups=[f"{DOMAIN}-1103"])
     index = SubjectIndex.build([subject])
 
     for aces in ([allow, deny], [deny, allow]):
@@ -158,7 +158,7 @@ def test_r1_deny_wins_regardless_of_ace_order() -> None:
 
 
 def test_r1_deny_for_one_op_does_not_remove_unrelated_allows() -> None:
-    subject = Subject(id="u", sid=f"{DOMAIN}-1101", groups=[f"{DOMAIN}-1201"])
+    subject = Subject(id="u", sid=f"{DOMAIN}-1101", groups=[f"{DOMAIN}-1103"])
     index = SubjectIndex.build([subject])
     result = compute_permission(
         subject,
@@ -228,7 +228,7 @@ def test_r2_mc02_opposite_direction_share_restricts_ntfs_open(
 
 
 def test_r2_intersection_is_not_union() -> None:
-    subject = Subject(id="u", sid=f"{DOMAIN}-1101", groups=[f"{DOMAIN}-1201"])
+    subject = Subject(id="u", sid=f"{DOMAIN}-1101", groups=[f"{DOMAIN}-1103"])
     index = SubjectIndex.build([subject])
     result = compute_permission(
         subject,
@@ -247,7 +247,7 @@ def test_r2_intersection_is_not_union() -> None:
 
 
 def test_r5_inherited_ace_contributes() -> None:
-    subject = Subject(id="u", sid=f"{DOMAIN}-1101", groups=[f"{DOMAIN}-1201"])
+    subject = Subject(id="u", sid=f"{DOMAIN}-1101", groups=[f"{DOMAIN}-1103"])
     index = SubjectIndex.build([subject])
     result = compute_permission(
         subject,
@@ -263,7 +263,7 @@ def test_r5_inherited_ace_contributes() -> None:
 
 
 def test_r5_no_filtering_when_inheritance_is_disabled() -> None:
-    subject = Subject(id="u", sid=f"{DOMAIN}-1101", groups=[f"{DOMAIN}-1201"])
+    subject = Subject(id="u", sid=f"{DOMAIN}-1101", groups=[f"{DOMAIN}-1103"])
     index = SubjectIndex.build([subject])
     result = compute_permission(
         subject,
@@ -292,7 +292,7 @@ def test_mc03_protected_dacl_trusts_explicit_aces(
     emea = [
         step
         for step in result.reason_chain
-        if step.source == "ntfs" and step.sid == f"{DOMAIN}-1206"
+        if step.source == "ntfs" and step.sid == f"{DOMAIN}-1106"
     ]
     assert emea, "GG_Sales_EMEA ACE must be in the reason chain"
     assert emea[0].inherited is False
@@ -306,13 +306,14 @@ def test_mc06_nested_group_leak(
     subjects = _subjects(enum_fixture)
     evidence = _evidence(enum_fixture, subjects)
 
-    # sales.user is nested under DL_HR_Managers via GG_Sales_Staff (MC-06).
+    # sales.user -> GG_Sales_Staff -> DL_HR_Managers -> GG_HR_Staff (MC-06).
+    # The real HR ACL grants GG_HR_Staff, so that is the contributing ACE.
     result = _perm(policy, evidence, subjects, "sales.user", "fs01.hr_shared")
     assert {"list", "read"} <= set(result.effective_ops)
     managers = [
         step
         for step in result.reason_chain
-        if step.source == "ntfs" and step.sid == f"{DOMAIN}-1207"
+        if step.source == "ntfs" and step.sid == f"{DOMAIN}-1103"
     ]
     assert managers and managers[0].contributed_to_effective_ops is True
 
@@ -334,14 +335,24 @@ def test_r4_reason_chain_is_required_at_model_construction() -> None:
     assert allowed.computed is True
 
 
-def test_r8_printer_ops_include_print_and_manage(
-    repo_root: Path, enum_fixture: Callable[[str], str]
-) -> None:
-    policy = _policy(repo_root)
-    subjects = _subjects(enum_fixture)
-    evidence = _evidence(enum_fixture, subjects)
+def test_r8_printer_ops_include_print_and_manage() -> None:
+    subject = Subject(id="hr.user", sid=f"{DOMAIN}-1101", groups=[f"{DOMAIN}-1103"])
+    index = SubjectIndex.build([subject])
+    resolved = ResolvedAcl(
+        resource_id="fs01.printer_hr",
+        host_id="fs01",
+        kind="printer",
+        share_name="SORP-HR",
+        printer=AclRecord(
+            host_id="fs01",
+            name="SORP-HR",
+            aces=[Ace(sid=f"{DOMAIN}-1101", mask=0x1F01FF)],
+            kind="printer",
+        ),
+        status="ok",
+    )
 
-    result = _perm(policy, evidence, subjects, "hr.user", "fs01.printer_hr")
+    result = compute_permission(subject, resolved, index=index)
     assert {"print", "manage"} <= set(result.effective_ops)
 
 
@@ -470,7 +481,7 @@ def test_svc_ldap_computes_non_trivially_on_core_share(
 
     result = _perm(policy, evidence, subjects, "svc_ldap", "fs01.public")
     assert result.evidence_insufficient is False
-    assert result.effective_ops == ["delete", "list", "read", "write"]
+    assert result.effective_ops == ["delete", "list", "manage", "read", "write"]
     assert {step.source for step in result.reason_chain} >= {
         "share",
         "ntfs",

@@ -96,7 +96,7 @@
         },
         "credential_env": {
           "type": ["string", "null"],
-          "pattern": "^SORP_CRED_[A-Z0-9_]+$"
+          "pattern": "^SORP_CRED_[A-Z0-9_]+_PASSWORD$"
         }
       }
     },

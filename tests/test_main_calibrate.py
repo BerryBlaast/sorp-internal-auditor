@@ -69,14 +69,14 @@ def test_verify_calibrate_calls_run_calibration(
 ) -> None:
     monkeypatch.chdir(repo_root)
     monkeypatch.setenv("SORP_KILL_SWITCH", "0")
-    monkeypatch.setenv("SORP_CRED_IT_ADMIN", "P@ssw0rd!2026")
+    monkeypatch.setenv("SORP_CRED_IT_ADMIN_PASSWORD", "P@ssw0rd!2026")
 
     nmap_xml = _fixture(repo_root, "nmap", "windows_fs01.xml")
     ntfs_payload = _json_fixture(repo_root, "enum", "ntfs_aces.json")
     printer_payload = _json_fixture(repo_root, "enum", "win_printers.json")
 
     monkeypatch.setattr(calibrate, "capture_nmap", lambda *a, **k: nmap_xml)
-    monkeypatch.setattr(calibrate, "capture_signing", lambda *a, **k: "required")
+    monkeypatch.setattr(calibrate, "capture_signing", lambda *a, **k: "enabled_not_required")
     monkeypatch.setattr(calibrate, "capture_acl", lambda *a, **k: ntfs_payload)
     monkeypatch.setattr(calibrate, "capture_printers", lambda *a, **k: printer_payload)
 
