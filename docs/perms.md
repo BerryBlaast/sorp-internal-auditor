@@ -167,7 +167,7 @@ Each step serialises as:
 ```json
 {
   "source": "share|ntfs|printer|well_known_universal|evidence",
-  "sid": "S-1-5-21-...-1206",
+  "sid": "S-1-5-21-...-1106",
   "name": "GG_Sales_EMEA",
   "type": "allow|deny|evidence",
   "rights": ["list", "read", "write"],

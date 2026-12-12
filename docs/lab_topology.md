@@ -4,8 +4,8 @@
 |---|---|
 | Lab ID | SORP-LAB-2026 |
 | Network | `10.10.20.0/24` (isolated VLAN, no egress) |
-| Domain | `sorp.lab` / NetBIOS `SORP` |
-| Domain SID | `S-1-5-21-3177882233-1993457619-2753340714` |
+| Domain | `corp.local` / NetBIOS `CORP` |
+| Domain SID | `S-1-5-21-1664528473-1905383713-4079965525` |
 | Ground truth | This document + `docs/misconfig_catalog.md` + `config/policy.yaml` |
 
 ## 1. Design principles
