@@ -6,7 +6,9 @@ established: ``login``, ``kerberosLogin``, ``sendCredential`` and authenticated
 
 The signing flags are read from the negotiate response via the public getters
 ``isSigningRequired`` / ``isSigningEnabled``. These are pure state accessors, not
-authentication calls.
+authentication calls. For SMB2/3 the server's negotiate ``SecurityMode`` is used
+when impacket exposes it: impacket forces ``RequireSigning=True`` for dialect
+3.1.1, which would otherwise report every SMB 3.1.1 host as ``required``.
 """
 
 from __future__ import annotations
@@ -63,6 +65,37 @@ def _signing_enabled_from_connection(connection: Any) -> bool | None:
     return None
 
 
+#: SMB2/3 negotiate ``SecurityMode`` bits (MS-SMB2 2.2.4). Note that impacket's
+#: SMB3 implementation sets ``RequireSigning=True`` unconditionally for dialect
+#: 3.1.1, so ``isSigningRequired()`` is not authoritative there. The server's
+#: negotiate ``SecurityMode`` is.
+SMB2_NEGOTIATE_SIGNING_ENABLED = 0x01
+SMB2_NEGOTIATE_SIGNING_REQUIRED = 0x02
+
+
+def _server_security_mode(connection: Any) -> int | None:
+    """Return the server's SMB2/3 negotiate ``SecurityMode`` when impacket kept it."""
+    smb_srv = getattr(connection, "_SMBConnection", None)
+    conn_state = getattr(smb_srv, "_Connection", None) if smb_srv is not None else None
+    if not isinstance(conn_state, dict):
+        return None
+    for key in ("ServerSecurityMode", "SecurityMode"):
+        if key in conn_state:
+            try:
+                return int(conn_state[key])
+            except (TypeError, ValueError):
+                return None
+    return None
+
+
+def _signing_state_from_server_mode(mode: int) -> str:
+    if mode & SMB2_NEGOTIATE_SIGNING_REQUIRED:
+        return "required"
+    if mode & SMB2_NEGOTIATE_SIGNING_ENABLED:
+        return "enabled_not_required"
+    return "disabled"
+
+
 def probe_signing(host: str, *, port: int = 445, timeout: float = 5.0) -> SigningProbeResult:
     """Negotiate SMB against ``host`` and return the signing state.
 
@@ -79,16 +112,22 @@ def probe_signing(host: str, *, port: int = 445, timeout: float = 5.0) -> Signin
         )
         connection.negotiateSession()
         dialect = _dialect_name(connection)
-        required = _flag(connection, "isSigningRequired")
-        enabled = _signing_enabled_from_connection(connection)
-        if required:
-            state = "required"
-        elif enabled:
-            state = "enabled_not_required"
-        elif required is False and enabled is False:
-            state = "disabled"
+        mode = _server_security_mode(connection)
+        if mode is not None:
+            # Authoritative for SMB2/3; avoids impacket's hardcoded
+            # RequireSigning=True on dialect 3.1.1.
+            state = _signing_state_from_server_mode(mode)
         else:
-            state = "unknown"
+            required = _flag(connection, "isSigningRequired")
+            enabled = _signing_enabled_from_connection(connection)
+            if required:
+                state = "required"
+            elif enabled:
+                state = "enabled_not_required"
+            elif required is False and enabled is False:
+                state = "disabled"
+            else:
+                state = "unknown"
         return SigningProbeResult(state, f"impacket-negotiate:{dialect}")
     except Exception as exc:  # noqa: BLE001 - safe-fail is the requirement
         return SigningProbeResult("unknown", "probe-error", f"{type(exc).__name__}: {exc}")

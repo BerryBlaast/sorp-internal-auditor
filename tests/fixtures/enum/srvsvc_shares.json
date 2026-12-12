@@ -1,6 +1,6 @@
 {
   "host_id": "fs01",
-  "recorded_from": "impacket srvs.hNetrShareGetInfo level 502 (reconstructed)",
+  "recorded_from": "impacket srvs.hNetrShareGetInfo level 502 (reconstructed; SIDs remapped to real corp.local at A49)",
   "enumerator": "it.admin",
   "shares": [
     {
@@ -11,7 +11,7 @@
       "acl_status": "ok",
       "aces": [
         {"sid": "S-1-1-0", "name": "Everyone", "mask": 2032127, "type": "allow", "inherited": false, "inheritance": ["OI", "CI"]},
-        {"sid": "S-1-5-21-3177882233-1993457619-2753340714-1201", "name": "GG_HR_Staff", "mask": 1245631, "type": "allow", "inherited": false, "inheritance": ["OI", "CI"]}
+        {"sid": "S-1-5-21-1664528473-1905383713-4079965525-1103", "name": "GG_HR_Staff", "mask": 1245631, "type": "allow", "inherited": false, "inheritance": ["OI", "CI"]}
       ]
     },
     {
@@ -21,8 +21,8 @@
       "type": "disk",
       "acl_status": "ok",
       "aces": [
-        {"sid": "S-1-5-21-3177882233-1993457619-2753340714-1202", "name": "GG_Finance_Staff", "mask": 1245631, "type": "allow", "inherited": false, "inheritance": ["OI", "CI"]},
-        {"sid": "S-1-5-21-3177882233-1993457619-2753340714-512", "name": "Domain Admins", "mask": 2032127, "type": "allow", "inherited": false, "inheritance": ["OI", "CI"]}
+        {"sid": "S-1-5-21-1664528473-1905383713-4079965525-1104", "name": "GG_Finance_Staff", "mask": 1245631, "type": "allow", "inherited": false, "inheritance": ["OI", "CI"]},
+        {"sid": "S-1-5-21-1664528473-1905383713-4079965525-512", "name": "Domain Admins", "mask": 2032127, "type": "allow", "inherited": false, "inheritance": ["OI", "CI"]}
       ]
     },
     {
@@ -33,7 +33,7 @@
       "acl_status": "ok",
       "aces": [
         {"sid": "S-1-5-11", "name": "Authenticated Users", "mask": 1245631, "type": "allow", "inherited": false, "inheritance": ["OI", "CI"]},
-        {"sid": "S-1-5-21-3177882233-1993457619-2753340714-1203", "name": "GG_Sales_Staff", "mask": 1245631, "type": "allow", "inherited": false, "inheritance": ["OI", "CI"]}
+        {"sid": "S-1-5-21-1664528473-1905383713-4079965525-1105", "name": "GG_Sales_Staff", "mask": 1245631, "type": "allow", "inherited": false, "inheritance": ["OI", "CI"]}
       ]
     },
     {
@@ -44,8 +44,8 @@
       "acl_status": "ok",
       "aces": [
         {"sid": "S-1-5-11", "name": "Authenticated Users", "mask": 1179817, "type": "allow", "inherited": false, "inheritance": []},
-        {"sid": "S-1-5-21-3177882233-1993457619-2753340714-1204", "name": "GG_IT_Admins", "mask": 1245631, "type": "allow", "inherited": false, "inheritance": ["OI", "CI"]},
-        {"sid": "S-1-5-21-3177882233-1993457619-2753340714-1999", "name": "", "mask": 2032127, "type": "allow", "inherited": false, "inheritance": ["OI", "CI"]}
+        {"sid": "S-1-5-21-1664528473-1905383713-4079965525-1108", "name": "GG_IT_Admins", "mask": 1245631, "type": "allow", "inherited": false, "inheritance": ["OI", "CI"]},
+        {"sid": "S-1-5-21-1664528473-1905383713-4079965525-1116", "name": "", "mask": 2032127, "type": "allow", "inherited": false, "inheritance": ["OI", "CI"]}
       ]
     },
     {
@@ -65,7 +65,7 @@
       "type": "disk",
       "acl_status": "ok",
       "aces": [
-        {"sid": "S-1-5-21-3177882233-1993457619-2753340714-1105", "name": "consultant", "mask": 1245631, "type": "allow", "inherited": false, "inheritance": ["OI", "CI"]}
+        {"sid": "S-1-5-21-1664528473-1905383713-4079965525-1111", "name": "consultant", "mask": 1245631, "type": "allow", "inherited": false, "inheritance": ["OI", "CI"]}
       ]
     }
   ]
