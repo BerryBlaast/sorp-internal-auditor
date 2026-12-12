@@ -25,15 +25,15 @@ credentials:
   provider: env
   prefix: SORP_CRED_
   accounts:
-    - {subject: hr.user, username: 'SORP\hr.user', env: SORP_CRED_HR_USER}
-    - {subject: fin.user, username: 'SORP\fin.user', env: SORP_CRED_FIN_USER}
-    - {subject: sales.user, username: 'SORP\sales.user', env: SORP_CRED_SALES_USER}
-    - {subject: it.admin, username: 'SORP\it.admin', env: SORP_CRED_IT_ADMIN}
-    - {subject: consultant, username: 'SORP\consultant', env: SORP_CRED_CONSULTANT}
+    - {subject: hr.user, username: 'CORP\hr.user', env: SORP_CRED_HR_USER_PASSWORD}
+    - {subject: fin.user, username: 'CORP\fin.user', env: SORP_CRED_FIN_USER_PASSWORD}
+    - {subject: sales.user, username: 'CORP\sales.user', env: SORP_CRED_SALES_USER_PASSWORD}
+    - {subject: it.admin, username: 'CORP\it.admin', env: SORP_CRED_IT_ADMIN_PASSWORD}
+    - {subject: consultant, username: 'CORP\consultant', env: SORP_CRED_CONSULTANT_PASSWORD}
     - subject: svc_ldap
-      username: 'SORP\svc_ldap'
-      env: SORP_CRED_SVC_LDAP
-      bind_dn: 'CN=LDAP Reader,OU=Service Accounts,DC=sorp,DC=lab'
+      username: 'CORP\svc_ldap'
+      env: SORP_CRED_SVC_LDAP_PASSWORD
+      bind_dn: 'CN=svc_ldap,OU=Service Accounts,DC=corp,DC=local'
       read_only: true
 
 hosts:

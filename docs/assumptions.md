@@ -88,7 +88,7 @@ invalidated, the affected phases are listed so the blast radius is explicit.
 | ID | Decision | Source |
 |---|---|---|
 | A39 | Printer queue ACLs on impacket 0.13.1: `rprn.hRpcOpenPrinter` is available but no structured `hRpcGetPrinter`. Phase 2 attempts the read and records `acl_status="unavailable"` on failure; the run continues and the gap is listed in `summary.json#evidence_gaps`. MC-10 is therefore an explicit evidence gap in this build, never a silent pass | Q4 |
-| A40 | Credential variables use the **`SORP_CRED_*`** prefix, matching `config/targets.yaml#credentials` and `config/lab.ini#secrets`. `.env.example` is the only `.env*` file allowed by `.gitignore` (negation `!.env.example`); it contains names and blank values only, never a secret. Values are read only from the process environment | C3 |
+| A40 | Credential variables use the **`SORP_CRED_*`** prefix, matching `config/targets.yaml#credentials` and `config/lab.ini#secrets`. `.env.example` is the only `.env*` file allowed by `.gitignore` (negation `!.env.example`); it contains names and blank values only, never a secret. Values are read only from the process environment. **Superseded by A52** (exact name is now `SORP_CRED_<SUBJECT>_PASSWORD`) | C3 |
 | A41 | Process note (SN1): `tests/test_discovery_service.py` was edited without being on the approved Phase 2 file list. The selector now requires `port == 445`; the assertion was made more specific, not weaker. Acknowledged, not reverted. Rule going forward: any test file outside the approved modified list must be requested at the gate before editing | Gate review |
 
 ## J. Kill-switch remediation
@@ -122,3 +122,11 @@ nmap, SMB, LDAP, or HTTP. Covered by `tests/test_runtime.py`.
 | BQ3 | **Printer probes are read-only.** Phase 4 connects and reads queue properties only. `print` and `manage` are `not_verifiable` / `not_probed` with the Phase 3 expectation preserved; no job, driver, pause, or resume call is made | R9/R10 / BQ3 |
 | BQ4 | **Canaries are pre-provisioned by the lab build.** SORP reads the existing `read-canary.txt` and may create/delete only its own canaries under `_sorp_sandbox/verify_write_test/` | BQ4 |
 | BQ5 | **Observation contract.** `verify/observations.jsonl` is the canonical append-only record; `verify/summary.json` is derived. Every row carries `obs_id, subject, resource, op, expected, observed, evidence_path, timestamp_utc, catalog_ids, error, reason, match` and is validated on construction | BQ5 |
+
+## M. A49 pre-calibration corrections
+
+| ID | Decision | Source |
+|---|---|---|
+| A52 | **Credential env-var scheme is `SORP_CRED_<SUBJECT>_PASSWORD`** (for example `SORP_CRED_HR_USER_PASSWORD`, `SORP_CRED_IT_ADMIN_PASSWORD`). This supersedes A40 (`SORP_ACCT_*`) and the interim unsuffixed `SORP_CRED_<SUBJECT>` form. All credentials are loaded from environment variables; no secrets live in files, and `.env.example` carries names plus placeholder values only | A49 prep / C3 |
+| A53 | **`config/targets.yaml` credential usernames use the `CORP\` prefix**, matching the real AD NetBIOS name on `fs01` (`corp.local`). `SORP\` was a Phase-0 placeholder that was never validated against real AD; corrected during A49 preparation | A49 prep |
+| A54 | **`svc_ldap` bind DN is `CN=svc_ldap,OU=Service Accounts,DC=corp,DC=local`** (real domain `corp.local`). Verify with `Get-ADUser svc_ldap | Select DistinguishedName` on `fs01` before relying on the LDAP path; the SAMR fallback works regardless | A49 prep |

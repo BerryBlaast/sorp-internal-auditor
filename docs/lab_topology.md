@@ -54,13 +54,16 @@
 
 | Subject id | Account | Display | Dept | Privilege | Credential env |
 |---|---|---|---|---|---|
-| `hr.user` | `SORP\hr.user` | Riya Nair | HR | standard | `SORP_CRED_HR_USER` |
-| `fin.user` | `SORP\fin.user` | Marco Silva | Finance | standard | `SORP_CRED_FIN_USER` |
-| `sales.user` | `SORP\sales.user` | Dana Okafor | Sales | standard | `SORP_CRED_SALES_USER` |
-| `it.admin` | `SORP\it.admin` | Ivan Petrov | IT | elevated | `SORP_CRED_IT_ADMIN` |
-| `consultant` | `SORP\consultant` | Casey Lin | Consultant | consultant | `SORP_CRED_CONSULTANT` |
-| `svc_ldap` | `SORP\svc_ldap` | LDAP Reader | Service | service | `SORP_CRED_SVC_LDAP` |
-| `guest` | `SORP\Guest` | Guest | — | guest | not issued |
+| `hr.user` | `CORP\hr.user` | Riya Nair | HR | standard | `SORP_CRED_HR_USER_PASSWORD` |
+| `fin.user` | `CORP\fin.user` | Marco Silva | Finance | standard | `SORP_CRED_FIN_USER_PASSWORD` |
+| `sales.user` | `CORP\sales.user` | Dana Okafor | Sales | standard | `SORP_CRED_SALES_USER_PASSWORD` |
+| `it.admin` | `CORP\it.admin` | Ivan Petrov | IT | elevated | `SORP_CRED_IT_ADMIN_PASSWORD` |
+| `consultant` | `CORP\consultant` | Casey Lin | Consultant | consultant | `SORP_CRED_CONSULTANT_PASSWORD` |
+| `svc_ldap` | `CORP\svc_ldap` | LDAP Reader | Service | service | `SORP_CRED_SVC_LDAP_PASSWORD` |
+| `guest` | `CORP\Guest` | Guest | — | guest | not issued |
+
+> Real lab AD (A53/A54): domain `corp.local`, NetBIOS `CORP`; `svc_ldap` DN is
+> `CN=svc_ldap,OU=Service Accounts,DC=corp,DC=local`.
 
 ### 4.2 Group nesting (authoritative)
 

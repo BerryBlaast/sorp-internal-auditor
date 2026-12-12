@@ -38,7 +38,7 @@ subjects:
     privilege: standard
     unix_user: hruser
     groups: [DL_HR_Managers, GG_HR_Staff, GG_AllStaff, Domain Users]
-    credential_env: SORP_CRED_HR_USER
+    credential_env: SORP_CRED_HR_USER_PASSWORD
 
   - id: fin.user
     account: 'SORP\fin.user'
@@ -48,7 +48,7 @@ subjects:
     privilege: standard
     unix_user: finuser
     groups: [GG_Finance_Staff, GG_AllStaff, Domain Users]
-    credential_env: SORP_CRED_FIN_USER
+    credential_env: SORP_CRED_FIN_USER_PASSWORD
 
   - id: sales.user
     account: 'SORP\sales.user'
@@ -58,7 +58,7 @@ subjects:
     privilege: standard
     unix_user: salesuser
     groups: [GG_Sales_Staff, GG_Sales_EMEA, GG_AllStaff, Domain Users]
-    credential_env: SORP_CRED_SALES_USER
+    credential_env: SORP_CRED_SALES_USER_PASSWORD
 
   - id: it.admin
     account: 'SORP\it.admin'
@@ -68,7 +68,7 @@ subjects:
     privilege: elevated
     unix_user: itadmin
     groups: [GG_IT_Admins, GG_AllStaff, Domain Admins, Domain Users]
-    credential_env: SORP_CRED_IT_ADMIN
+    credential_env: SORP_CRED_IT_ADMIN_PASSWORD
 
   - id: consultant
     account: 'SORP\consultant'
@@ -78,7 +78,7 @@ subjects:
     privilege: consultant
     unix_user: consultant
     groups: [GG_Consultants, GG_AllStaff, Domain Users]
-    credential_env: SORP_CRED_CONSULTANT
+    credential_env: SORP_CRED_CONSULTANT_PASSWORD
 
   - id: svc_ldap
     account: 'SORP\svc_ldap'
@@ -87,7 +87,7 @@ subjects:
     role: service
     privilege: service
     groups: [Domain Users]
-    credential_env: SORP_CRED_SVC_LDAP
+    credential_env: SORP_CRED_SVC_LDAP_PASSWORD
 
   - id: guest
     account: 'SORP\Guest'

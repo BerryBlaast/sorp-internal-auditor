@@ -69,7 +69,7 @@ def test_verify_calibrate_calls_run_calibration(
 ) -> None:
     monkeypatch.chdir(repo_root)
     monkeypatch.setenv("SORP_KILL_SWITCH", "0")
-    monkeypatch.setenv("SORP_CRED_IT_ADMIN", "P@ssw0rd!2026")
+    monkeypatch.setenv("SORP_CRED_IT_ADMIN_PASSWORD", "P@ssw0rd!2026")
 
     nmap_xml = _fixture(repo_root, "nmap", "windows_fs01.xml")
     ntfs_payload = _json_fixture(repo_root, "enum", "ntfs_aces.json")
