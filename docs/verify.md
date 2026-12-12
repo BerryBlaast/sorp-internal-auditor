@@ -150,6 +150,35 @@ The offline test proves the full **capture → parse → diff → report** path,
 a deliberately drifted bundle that must produce `ntfs_acl`, `printer_sd`, and
 `signing` diffs. It does **not** satisfy A49.
 
+## Running A49 calibration against real fs01
+
+```bash
+python main.py verify --calibrate [--host fs01] [--runs-root runs/]
+```
+
+`verify --calibrate` calls `require_kill_switch()` first, then captures:
+
+- nmap XML for the target host;
+- NTFS DACLs for every policy share on the host;
+- SMB signing state on port 445;
+- printer queue security descriptors for the policy queues;
+- a best-effort Samba ACL capture on `lnx01` when that target is present (A48).
+
+The capture is diffed against `tests/fixtures/{nmap,enum,verify}/`. The live
+capture is never written into the fixtures or into policy.
+
+Output: `runs/calibration-<UTC>/calibration.json`, with the raw report plus a
+per-target classification:
+
+| Classification | Meaning |
+|---|---|
+| `match` | Real capture agrees with the fixture |
+| `shape_mismatch` | Real capture differs; this blocks A49 until reviewed |
+| `structural_expected` | Deferred by design, currently the A48 Samba capture |
+
+Exit code is `0` when every target is `match` or `structural_expected`, and `2` if
+any `shape_mismatch` remains. The command does not run verification probes.
+
 On real calibration, a diff must stop the run and be reported to the reviewer with
 its expected/actual payload. It must not be "fixed" by editing a Phase 1/2 fixture
 or parser without a separate approved A-number (C3).

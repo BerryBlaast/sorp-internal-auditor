@@ -23,7 +23,8 @@ from sorp.perms import (
     compute_policy_permissions,
     load_enumeration_artifacts,
 )
-from sorp.runtime import KillSwitchError, RunContext, require_kill_switch
+from sorp.runtime import KillSwitchError, RunContext, new_run_id, require_kill_switch
+from sorp.verify.calibrate import CalibrationError
 from sorp.verify.engine import VerificationEngine, VerifyError, VerifySettings
 from sorp.verify.probes.print import live_queue_property_reader
 from sorp.verify.transport import ImpacketSMBTransport
@@ -82,6 +83,18 @@ def build_parser() -> argparse.ArgumentParser:
         "--run-dir",
         default="",
         help="run directory containing enumeration artifacts (default: latest)",
+    )
+    verify_parser.add_argument(
+        "--calibrate",
+        action="store_true",
+        help="Capture real fs01 ACLs/nmap/signing/printer data and diff against "
+             "fixtures (A49 calibration gate). Produces runs/calibration-<UTC>/ "
+             "diff report. Does NOT run verification probes.",
+    )
+    verify_parser.add_argument(
+        "--host",
+        default="fs01",
+        help="Host id in targets.yaml to calibrate against (default: fs01)",
     )
 
     for name in NOT_IMPLEMENTED:
@@ -235,12 +248,168 @@ def _share_roots(policy: dict) -> dict[str, str]:
     return roots
 
 
+def _calibration_queues(policy: dict, host_id: str) -> list[str]:
+    queues = {
+        str(resource.get("queue") or "")
+        for resource in policy.get("resources", []) or []
+        if str(resource.get("host") or "") == host_id
+        and str(resource.get("kind") or "") == "printer"
+        and resource.get("queue")
+    }
+    return sorted(queues)
+
+
+def _calibration_classifications(report: object) -> dict[str, str]:
+    """Classify every calibration target as match, shape_mismatch, or structural."""
+    diff_kinds = {str(diff.kind) for diff in getattr(report, "diffs", [])}
+    deferred = list(getattr(report, "deferred", []) or [])
+    kinds = diff_kinds | {"nmap_hosts", "signing", "ntfs_acl", "printer_sd", "samba_acl"}
+    classifications: dict[str, str] = {}
+    for kind in sorted(kinds):
+        if kind in diff_kinds:
+            classifications[kind] = "shape_mismatch"
+        elif kind == "samba_acl" and deferred:
+            classifications[kind] = "structural_expected"
+        else:
+            classifications[kind] = "match"
+    return classifications
+
+
+def _run_calibration_cli(
+    args: argparse.Namespace, targets: object, policy: dict
+) -> int:
+    """Capture live fs01 evidence and diff it against the fixtures (A49)."""
+    import sorp.verify.calibrate as calibrate_mod
+
+    target = targets.by_id(args.host)
+    if target is None:
+        raise VerifyError(f"calibration host not found in targets.yaml: {args.host!r}")
+
+    credentials = load_credentials(targets, subjects=["it.admin"], strict=False)
+    credential = credentials.get("it.admin")
+    if credential is None:
+        raise VerifyError(
+            "calibration requires the it.admin credential "
+            "(set SORP_CRED_IT_ADMIN in the operator shell)"
+        )
+
+    resources = list(policy.get("resources", []) or [])
+    queues = _calibration_queues(policy, target.id)
+    share_roots = _share_roots(policy)
+    acl_style = target.acl_style if target.acl_style != "unknown" else "ntfs"
+    repo_root = Path(__file__).resolve().parent
+
+    samba_target = targets.by_id("lnx01")
+
+    def capture_nmap() -> str:
+        return calibrate_mod.capture_nmap(target.ip, list(targets.ports))
+
+    def capture_ntfs() -> dict:
+        return calibrate_mod.capture_acl(
+            target.id,
+            credential,
+            resources,
+            acl_style=acl_style,
+            share_roots=share_roots,
+            host=target.ip,
+        )
+
+    def capture_printer_sd() -> dict | None:
+        if not queues:
+            return None
+        return calibrate_mod.capture_printers(
+            target.id, credential, queues, host=target.ip
+        )
+
+    def capture_signing_state() -> str:
+        return calibrate_mod.capture_signing(target.ip)
+
+    def capture_samba() -> dict | None:
+        if samba_target is None:
+            return None
+        try:
+            return calibrate_mod.capture_acl(
+                samba_target.id,
+                credential,
+                resources,
+                acl_style="posix",
+                share_roots=share_roots,
+                host=samba_target.ip,
+            )
+        except Exception as exc:  # noqa: BLE001 - A48 is an explicit deferral
+            LOGGER.warning("Samba ACL capture unavailable (A48): %s", exc)
+            return None
+
+    print(f"capturing nmap XML from {target.ip}")
+    print(f"capturing NTFS ACLs from {', '.join(sorted(share_roots.values()))}")
+    print(f"capturing signing state on port 445 ({target.ip})")
+    if queues:
+        print(f"capturing printer SDs {', '.join(queues)}")
+    else:
+        print("capturing printer SDs: no fs01 queue in policy")
+    print("attempting Samba ACL capture on lnx01 (A48)")
+
+    capture = calibrate_mod.capture_live(
+        target.id,
+        nmap_capture=capture_nmap,
+        ntfs_capture=capture_ntfs,
+        printer_capture=capture_printer_sd,
+        signing_capture=capture_signing_state,
+        samba_capture=capture_samba,
+        fixture_kind="live",
+        note=f"live A49 calibration against {target.id}",
+    )
+    expectation = calibrate_mod.expectation_from_fixtures(repo_root)
+    report = calibrate_mod.run_calibration(capture, expectation)
+
+    ctx = RunContext.create(
+        args.runs_root,
+        lab_id=targets.lab_id,
+        config_paths=[args.targets, args.ini],
+        run_id=f"calibration-{new_run_id()}",
+    )
+    classifications = _calibration_classifications(report)
+    artifact = {
+        **report.to_dict(),
+        "classification": "match" if report.ok else "shape_mismatch",
+        "classifications": classifications,
+        "calibration_target": {
+            "host_id": target.id,
+            "host_ip": target.ip,
+            "hostname": target.hostname,
+            "acl_style": acl_style,
+            "queues": queues,
+            "ports": sorted(targets.ports),
+        },
+    }
+    artifact_path = ctx.write_json("calibration.json", artifact)
+    ctx.finalize(
+        calibration=artifact["classification"],
+        calibration_diffs=len(report.diffs),
+        calibration_deferred=len(report.deferred),
+    )
+
+    print(f"run:     {ctx.directory}")
+    print(f"result:  {artifact['classification'].upper()}")
+    for kind, state in classifications.items():
+        print(f"  {kind}: {state}")
+    for diff in report.diffs:
+        print(f"  diff: {diff.note}")
+    for note in report.deferred:
+        print(f"  deferred: {note}")
+    print(f"output:  {artifact_path}")
+    return 0 if report.ok else 2
+
+
 def cmd_verify(args: argparse.Namespace) -> int:
     require_kill_switch()  # must happen before config load, SMB, RPC, or any socket
     targets = load_targets(args.targets)
     lab = load_ini(args.ini)
     policy_path = lab.get("paths", "policy", fallback="config/policy.yaml")
     policy = load_policy(policy_path)
+
+    if getattr(args, "calibrate", False):
+        return _run_calibration_cli(args, targets, policy)
 
     run_dir = Path(args.run_dir) if args.run_dir else _latest_enum_run(args.runs_root)
     ctx = _open_run(args.runs_root, run_dir)
@@ -364,6 +533,7 @@ def main(argv: list[str] | None = None) -> int:
         NmapError,
         PermsError,
         VerifyError,
+        CalibrationError,
     ) as exc:
         LOGGER.error("%s", exc)
         return 1
