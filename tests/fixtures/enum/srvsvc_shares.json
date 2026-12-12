@@ -65,7 +65,7 @@
       "type": "disk",
       "acl_status": "ok",
       "aces": [
-        {"sid": "S-1-5-21-1664528473-1905383713-4079965525-1111", "name": "consultant", "mask": 1245631, "type": "allow", "inherited": false, "inheritance": ["OI", "CI"]}
+        {"sid": "S-1-5-21-1664528473-1905383713-4079965525-1113", "name": "consultant", "mask": 1245631, "type": "allow", "inherited": false, "inheritance": ["OI", "CI"]}
       ]
     }
   ]

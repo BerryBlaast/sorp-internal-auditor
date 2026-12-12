@@ -55,7 +55,7 @@ def test_phase2_ntfs_acl_json_is_consumed_by_phase3(
     ctx = RunContext.create(tmp_path, lab_id=targets.lab_id)
 
     domain_sid = policy["lab_constants"]["domain_sid"]
-    hr_user_sid = f"{domain_sid}-1101"
+    hr_user_sid = f"{domain_sid}-1109"
     hr_grp_sid = f"{domain_sid}-1103"
 
     class FakeIdentitySource:

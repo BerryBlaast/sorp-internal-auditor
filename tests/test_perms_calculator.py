@@ -138,9 +138,9 @@ def _intended(policy: dict[str, Any], subject_id: str, resource_id: str) -> set[
 
 
 def test_r1_deny_wins_regardless_of_ace_order() -> None:
-    allow = _ace(f"{DOMAIN}-1101", 0x1F01FF)
-    deny = _ace(f"{DOMAIN}-1101", 0x1, access_type="deny")
-    subject = Subject(id="u", sid=f"{DOMAIN}-1101", groups=[f"{DOMAIN}-1103"])
+    allow = _ace(f"{DOMAIN}-1109", 0x1F01FF)
+    deny = _ace(f"{DOMAIN}-1109", 0x1, access_type="deny")
+    subject = Subject(id="u", sid=f"{DOMAIN}-1109", groups=[f"{DOMAIN}-1103"])
     index = SubjectIndex.build([subject])
 
     for aces in ([allow, deny], [deny, allow]):
@@ -154,19 +154,19 @@ def test_r1_deny_wins_regardless_of_ace_order() -> None:
         assert "write" in result.effective_ops
         assert {"list", "read"} <= set(result.denied_ops)
         deny_steps = [s for s in result.reason_chain if s.type == "deny"]
-        assert deny_steps and deny_steps[0].sid == f"{DOMAIN}-1101"
+        assert deny_steps and deny_steps[0].sid == f"{DOMAIN}-1109"
 
 
 def test_r1_deny_for_one_op_does_not_remove_unrelated_allows() -> None:
-    subject = Subject(id="u", sid=f"{DOMAIN}-1101", groups=[f"{DOMAIN}-1103"])
+    subject = Subject(id="u", sid=f"{DOMAIN}-1109", groups=[f"{DOMAIN}-1103"])
     index = SubjectIndex.build([subject])
     result = compute_permission(
         subject,
         _synthetic(
-            [_ace(f"{DOMAIN}-1101", 0x1F01FF)],
+            [_ace(f"{DOMAIN}-1109", 0x1F01FF)],
             [
-                _ace(f"{DOMAIN}-1101", 0x1F01FF),
-                _ace(f"{DOMAIN}-1101", 0x2, access_type="deny"),
+                _ace(f"{DOMAIN}-1109", 0x1F01FF),
+                _ace(f"{DOMAIN}-1109", 0x2, access_type="deny"),
             ],
         ),
         index=index,
@@ -228,13 +228,13 @@ def test_r2_mc02_opposite_direction_share_restricts_ntfs_open(
 
 
 def test_r2_intersection_is_not_union() -> None:
-    subject = Subject(id="u", sid=f"{DOMAIN}-1101", groups=[f"{DOMAIN}-1103"])
+    subject = Subject(id="u", sid=f"{DOMAIN}-1109", groups=[f"{DOMAIN}-1103"])
     index = SubjectIndex.build([subject])
     result = compute_permission(
         subject,
         _synthetic(
-            [_ace(f"{DOMAIN}-1101", 0x1)],  # share: read/list only
-            [_ace(f"{DOMAIN}-1101", 0x1F01FF)],  # NTFS: full
+            [_ace(f"{DOMAIN}-1109", 0x1)],  # share: read/list only
+            [_ace(f"{DOMAIN}-1109", 0x1F01FF)],  # NTFS: full
         ),
         index=index,
     )
@@ -247,13 +247,13 @@ def test_r2_intersection_is_not_union() -> None:
 
 
 def test_r5_inherited_ace_contributes() -> None:
-    subject = Subject(id="u", sid=f"{DOMAIN}-1101", groups=[f"{DOMAIN}-1103"])
+    subject = Subject(id="u", sid=f"{DOMAIN}-1109", groups=[f"{DOMAIN}-1103"])
     index = SubjectIndex.build([subject])
     result = compute_permission(
         subject,
         _synthetic(
-            [_ace(f"{DOMAIN}-1101", 0x1F01FF)],
-            [_ace(f"{DOMAIN}-1101", 0x1, inherited=True)],
+            [_ace(f"{DOMAIN}-1109", 0x1F01FF)],
+            [_ace(f"{DOMAIN}-1109", 0x1, inherited=True)],
         ),
         index=index,
     )
@@ -263,13 +263,13 @@ def test_r5_inherited_ace_contributes() -> None:
 
 
 def test_r5_no_filtering_when_inheritance_is_disabled() -> None:
-    subject = Subject(id="u", sid=f"{DOMAIN}-1101", groups=[f"{DOMAIN}-1103"])
+    subject = Subject(id="u", sid=f"{DOMAIN}-1109", groups=[f"{DOMAIN}-1103"])
     index = SubjectIndex.build([subject])
     result = compute_permission(
         subject,
         _synthetic(
-            [_ace(f"{DOMAIN}-1101", 0x1F01FF)],
-            [_ace(f"{DOMAIN}-1101", 0x1, inherited=True)],
+            [_ace(f"{DOMAIN}-1109", 0x1F01FF)],
+            [_ace(f"{DOMAIN}-1109", 0x1, inherited=True)],
             inheritance_enabled=False,
         ),
         index=index,
@@ -336,7 +336,7 @@ def test_r4_reason_chain_is_required_at_model_construction() -> None:
 
 
 def test_r8_printer_ops_include_print_and_manage() -> None:
-    subject = Subject(id="hr.user", sid=f"{DOMAIN}-1101", groups=[f"{DOMAIN}-1103"])
+    subject = Subject(id="hr.user", sid=f"{DOMAIN}-1109", groups=[f"{DOMAIN}-1103"])
     index = SubjectIndex.build([subject])
     resolved = ResolvedAcl(
         resource_id="fs01.printer_hr",
@@ -346,7 +346,7 @@ def test_r8_printer_ops_include_print_and_manage() -> None:
         printer=AclRecord(
             host_id="fs01",
             name="SORP-HR",
-            aces=[Ace(sid=f"{DOMAIN}-1101", mask=0x1F01FF)],
+            aces=[Ace(sid=f"{DOMAIN}-1109", mask=0x1F01FF)],
             kind="printer",
         ),
         status="ok",

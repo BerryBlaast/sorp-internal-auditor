@@ -69,11 +69,11 @@ def test_cycle_is_safe() -> None:
 
 
 def test_sid_to_str_round_trip() -> None:
-    subs = [21, 1664528473, 1905383713, 4079965525, 1101]
+    subs = [21, 1664528473, 1905383713, 4079965525, 1109]
     binary = bytes([1, len(subs)]) + (5).to_bytes(6, "big")
     for sub in subs:
         binary += sub.to_bytes(4, "little")
-    assert sid_to_str(binary) == f"{DOMAIN}-1101"
+    assert sid_to_str(binary) == f"{DOMAIN}-1109"
 
 
 def test_short_binary_sid_raises() -> None:
