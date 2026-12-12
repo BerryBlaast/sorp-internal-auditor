@@ -1,21 +1,19 @@
 {
   "host_id": "fs01",
-  "recorded_from": "impacket rprn.hRpcOpenPrinter + RpcGetPrinter level 3 (reconstructed)",
+  "recorded_from": "impacket rprn.hRpcOpenPrinter + RpcGetPrinter level 3 (real fs01 capture, A49; queue ACL reads unavailable per A39)",
   "enumerator": "it.admin",
   "printers": [
     {
-      "name": "HR-Printer-01",
-      "share_name": "HR-Printer-01",
+      "name": "SORP-HR",
+      "share_name": "SORP-HR",
       "port": "LPT1:",
       "driver": "Generic / Text Only",
-      "acl_status": "ok",
-      "aces": [
-        {"sid": "S-1-1-0", "name": "Everyone", "mask": 983052, "type": "allow", "inherited": false, "inheritance": []}
-      ]
+      "acl_status": "unavailable",
+      "aces": []
     },
     {
-      "name": "FIN-Printer-01",
-      "share_name": "FIN-Printer-01",
+      "name": "SORP-FIN",
+      "share_name": "SORP-FIN",
       "port": "LPT1:",
       "driver": "Generic / Text Only",
       "acl_status": "unavailable",

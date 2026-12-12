@@ -33,7 +33,7 @@ credentials:
     - subject: svc_ldap
       username: 'CORP\svc_ldap'
       env: SORP_CRED_SVC_LDAP_PASSWORD
-      bind_dn: 'CN=svc_ldap,OU=Service Accounts,DC=corp,DC=local'
+      bind_dn: 'CN=svc_ldap,CN=Users,DC=corp,DC=local'
       read_only: true
 
 hosts:

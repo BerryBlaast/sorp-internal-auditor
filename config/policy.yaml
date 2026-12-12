@@ -175,8 +175,8 @@ resources:
   - id: fs01.printer_hr
     host: fs01
     kind: printer
-    queue: HR-Printer-01
-    unc: '\\FS01\HR-Printer-01'
+    queue: SORP-HR
+    unc: '\\FS01\SORP-HR'
     interfaces: [445]
     sensitivity: medium
     catalog_ids: [MC-10]
@@ -184,8 +184,8 @@ resources:
   - id: fs01.printer_fin
     host: fs01
     kind: printer
-    queue: FIN-Printer-01
-    unc: '\\FS01\FIN-Printer-01'
+    queue: SORP-FIN
+    unc: '\\FS01\SORP-FIN'
     interfaces: [445]
     sensitivity: medium
     catalog_ids: []
