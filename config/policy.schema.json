@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://sorp.lab/schema/policy-1.0.json",
+  "$id": "https://corp.local/schema/policy-1.0.json",
   "title": "SORP Intended-Access Policy",
   "description": "Machine-readable ground truth for effective-permission computation. Default decision is deny; absence of a grant means expected refusal. Validated at runtime by a stdlib checker and, in CI only, by a JSON Schema validator.",
   "type": "object",
