@@ -321,8 +321,8 @@ def test_observations_jsonl_and_summary_are_written(tmp_path: Path) -> None:
     for row in rows:
         assert (tmp_path / row["evidence_path"]).exists()
     summary = json.loads(result.summary_path.read_text(encoding="utf-8"))
-    assert summary["phase4_status"] == "APPROVED-AS-IN-PROGRESS"
-    assert "A49" in summary["exit_gate"]
+    assert summary["phase4_status"] == "A48_PENDING"
+    assert "A49 satisfied" in summary["exit_gate"]
 
 
 def test_observations_file_is_append_only_across_runs(tmp_path: Path) -> None:

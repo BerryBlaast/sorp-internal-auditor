@@ -23,11 +23,17 @@ from sorp.models import Ace, Subject
 
 EVERYONE_SID = "S-1-1-0"
 AUTHENTICATED_USERS_SID = "S-1-5-11"
+BUILTIN_USERS_SID = "S-1-5-32-545"
 
-#: Automatically applicable to every authenticated policy subject (Q3). Other
-#: built-ins (Administrators, Users, Anonymous, CREATOR OWNER) are real
-#: memberships and must arrive through Phase 2 ``groups`` or be surfaced as gaps.
-UNIVERSAL_SIDS: frozenset[str] = frozenset({EVERYONE_SID, AUTHENTICATED_USERS_SID})
+#: Automatically applicable to every authenticated policy subject (Q3/A67).
+#: BUILTIN\Users is implicit in standard AD via Domain Users -> BUILTIN\Users:
+#: AD applies it at SID filtering, not through an ``objectSid`` memberOf edge, so
+#: Phase 2 enumeration cannot surface it. Other built-ins (Administrators,
+#: Anonymous, CREATOR OWNER) remain real memberships and must arrive through
+#: Phase 2 ``groups`` or be surfaced as gaps.
+UNIVERSAL_SIDS: frozenset[str] = frozenset(
+    {EVERYONE_SID, AUTHENTICATED_USERS_SID, BUILTIN_USERS_SID}
+)
 
 
 class PermsError(RuntimeError):

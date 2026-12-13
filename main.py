@@ -495,8 +495,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
     print(f"output:  {result.observations_path}")
     print(f"summary: {result.summary_path}")
     print(
-        "status:  APPROVED-AS-IN-PROGRESS (A49 exit gate: real fs01/lnx01 "
-        "calibration and diff resolution still required)"
+        "status:  A48 pending (lnx01 Samba calibration); "
+        "fs01 A49 satisfied 2026-12-12"
     )
     return 0
 

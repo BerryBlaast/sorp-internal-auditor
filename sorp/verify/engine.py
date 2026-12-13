@@ -506,10 +506,10 @@ class VerificationEngine:
         }
         summary = {
             "schema_version": "1.0",
-            "phase4_status": "APPROVED-AS-IN-PROGRESS",
+            "phase4_status": "A48_PENDING",
             "exit_gate": (
-                "A49: calibrate.py must run against real fs01 (+ lnx01 per A48) and "
-                "every diff resolved before Phase 4 is complete or Phase 5 starts"
+                "A48: lnx01 Samba calibration pending; "
+                "fs01 A49 satisfied 2026-12-12"
             ),
             "counts": counts,
             "by_reason": {

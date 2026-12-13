@@ -487,3 +487,23 @@ def test_svc_ldap_computes_non_trivially_on_core_share(
         "ntfs",
         "well_known_universal",
     }
+
+
+def test_builtin_users_auto_applied() -> None:
+    """BUILTIN\\Users (S-1-5-32-545) is implicitly held by every authenticated
+    domain user via Domain Users -> BUILTIN\\Users (A67)."""
+    # Domain Users gives the subject a non-empty group list (R3); the BUILTIN
+    # ACE is granted on both layers because R2 intersects share and NTFS.
+    subject = Subject(
+        id="u", sid=f"{DOMAIN}-1111", groups=[f"{DOMAIN}-513"]
+    )
+    acl = _synthetic(
+        [_ace("S-1-5-32-545", 0x1)],
+        [_ace("S-1-5-32-545", 0x1)],
+    )
+    result = compute_permission(subject, acl, index=SubjectIndex.build([subject]))
+    assert "read" in result.effective_ops
+    wk_steps = [
+        step for step in result.reason_chain if step.source == "well_known_universal"
+    ]
+    assert any(step.sid == "S-1-5-32-545" for step in wk_steps)
