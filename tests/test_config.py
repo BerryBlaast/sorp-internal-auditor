@@ -98,8 +98,8 @@ def test_grant_with_unknown_subject_rejected(tmp_path: Path) -> None:
 
 def test_real_targets_load() -> None:
     cfg = load_targets(ROOT / "config/targets.yaml")
-    assert len(cfg.hosts) == 10
-    assert len(cfg.enabled_hosts) == 8
+    assert len(cfg.hosts) == 9
+    assert len(cfg.enabled_hosts) == 7
     assert "nas01" in {h.id for h in cfg.disabled_hosts}
     assert 445 in cfg.ports
 

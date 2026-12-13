@@ -21,13 +21,13 @@
                         10.10.20.0/24  (lab VLAN, no internet)
                                       |
         +-----------------------------+-----------------------------+
-        |                             |                             |
-   [DC01 .10]                    [FS01 .20]                    [LNX01 .21]
-   AD DS / DNS / LDAP            WinSrv2022                    Ubuntu 22.04
-   SORP.LAB                      SMB + NTFS + Print Server     Samba 4.15 + CUPS
-        |                             |                             |
-        |                       [MFP01 .60]                  [NAS01 .30]
-        |                       IPP/RAW device                NFS (DEFERRED, off)
+        |                                                           |
+   [FS01 .20]                                                  [LNX01 .21]
+   WinSrv2022 — DC, DNS, LDAP                                  Ubuntu 22.04
+   CORP.LOCAL — SMB + NTFS + Print Server                      Samba 4.15 + CUPS
+        |                                                           |
+   [MFP01 .60]                                                [NAS01 .30]
+   IPP/RAW device                                             NFS (DEFERRED, off)
         |
    workstations: WS-HR01 .31 | WS-FIN01 .32 | WS-SALES01 .33 | WS-IT01 .34
    consultant:   WS-CONS01 .50  (SORP runtime host, not a target)
@@ -37,8 +37,7 @@
 
 | ID | Host | IP | OS | Roles | Key ports | Scored |
 |---|---|---|---|---|---|---|
-| `dc01` | DC01 | 10.10.20.10 | Windows Server 2022 | AD DS, DNS, LDAP | 53, 88, 389, 445, 636 | yes |
-| `fs01` | FS01 | 10.10.20.20 | Windows Server 2022 | SMB, NTFS, Print Server | 135, 139, 445, 3389 | yes |
+| `fs01` | FS01 | 10.10.20.20 | Windows Server 2022 | DC (AD DS, DNS, LDAP), SMB, NTFS, Print Server | 53, 88, 135, 139, 389, 445, 636, 3389 | yes |
 | `lnx01` | LNX01 | 10.10.20.21 | Ubuntu 22.04 | Samba 4.15, CUPS | 139, 445, 631 | yes |
 | `mfp01` | MFP01 | 10.10.20.60 | Network MFP firmware | IPP, RAW | 631, 9100, 80 | yes |
 | `nas01` | NAS01 | 10.10.20.30 | Ubuntu 22.04 | NFS export | 2049 | **no (deferred)** |
@@ -216,16 +215,16 @@ Recorded so Phase 3 can implement export semantics; excluded from scored runs.
 ### B.1 Preconditions
 
 1. Create the `10.10.20.0/24` VLAN with **no default route**; gateway `.1` only.
-2. Deploy DC01, FS01 (2 vCPU/4 GB, second disk `D:`), LNX01, MFP01, NAS01 (off), four workstations, WS-CONS01.
+2. Deploy FS01 (DC + file/print server, 2 vCPU/4 GB, second disk `D:`), LNX01, MFP01, NAS01 (off), four workstations, WS-CONS01.
 3. Snapshot every VM as `clean-base`.
 
-### B.2 `DC01` — forest, OUs, users, groups
+### B.2 `FS01` — forest, OUs, users, groups (FS01 is the DC)
 
 ```powershell
 Install-WindowsFeature AD-Domain-Services -IncludeManagementTools
-Install-ADDSForest -DomainName sorp.lab -DomainNetbiosName SORP -InstallDns -Force
+Install-ADDSForest -DomainName corp.local -DomainNetbiosName CORP -InstallDns -Force
 # after reboot
-$d = 'DC=sorp,DC=lab'
+$d = 'DC=corp,DC=local'
 'HR','Finance','Sales','IT','Consultants','Service Accounts','Workstations','Servers' |
   ForEach-Object { New-ADOrganizationalUnit -Name $_ -Path $d -ProtectedFromAccidentalDeletion $true }
 $pw = Read-Host -AsSecureString 'Lab password (>=14 chars)'
@@ -290,7 +289,7 @@ Add-Printer -Name 'FIN-Printer-01' -DriverName 'Generic / Text Only' -PortName '
 # MC-02
 icacls D:\Shares\Finance /grant 'NT AUTHORITY\Authenticated Users:(OI)(CI)M'
 # MC-04 orphaned SID (create group, grant, delete group)
-$g = New-ADGroup GG_Finance_Contractors -GroupScope Global -Path 'OU=Finance,DC=sorp,DC=lab' -PassThru
+$g = New-ADGroup GG_Finance_Contractors -GroupScope Global -Path 'OU=Finance,DC=corp,DC=local' -PassThru
 icacls D:\Shares\IT /grant "*$($g.SID.Value):(OI)(CI)F"
 Remove-ADGroup GG_Finance_Contractors -Confirm:$false
 # MC-05 already set by Public share/NTFS

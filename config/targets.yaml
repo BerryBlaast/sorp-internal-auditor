@@ -37,35 +37,22 @@ credentials:
       read_only: true
 
 hosts:
-  - id: dc01
-    hostname: DC01
-    fqdn: dc01.sorp.lab
-    ip: 10.10.20.10
+  - id: fs01
+    hostname: FS01
+    fqdn: fs01.corp.local
+    ip: 10.10.20.20
     os: windows_server_2022
-    roles: [domain_controller, dns, ldap]
+    roles: [domain_controller, dns, ldap, file_server, print_server, smb]
     enabled: true
-    tags: [identity, critical]
+    tags: [identity, critical, data, print, high_value]
     expected_services:
       - {name: dns, port: 53, proto: udp, product: microsoft-dns}
       - {name: kerberos, port: 88, proto: tcp, product: microsoft-kerberos}
-      - {name: ldap, port: 389, proto: tcp, product: microsoft-ad-ldap, auth: simple_bind}
-      - {name: ldaps, port: 636, proto: tcp, product: microsoft-ad-ldaps}
-      - {name: smb, port: 445, proto: tcp, product: microsoft-ds}
-    identity_backend: ldap
-    share_host: false
-
-  - id: fs01
-    hostname: FS01
-    fqdn: fs01.sorp.lab
-    ip: 10.10.20.20
-    os: windows_server_2022
-    roles: [file_server, print_server, smb]
-    enabled: true
-    tags: [data, print, high_value]
-    expected_services:
       - {name: msrpc, port: 135, proto: tcp, product: microsoft-rpc}
       - {name: netbios-ssn, port: 139, proto: tcp, product: microsoft-ds}
-      - {name: smb, port: 445, proto: tcp, product: microsoft-ds}
+      - {name: ldap, port: 389, proto: tcp, product: microsoft-ldap, auth: simple_bind}
+      - {name: microsoft-ds, port: 445, proto: tcp, product: microsoft-ds}
+      - {name: ldaps, port: 636, proto: tcp, product: microsoft-ldap}
       - {name: rdp, port: 3389, proto: tcp, product: microsoft-rdp}
       - {name: spooler, port: 445, proto: tcp, product: microsoft-spooler, note: rpc-over-smb}
     identity_backend: ldap
@@ -74,7 +61,7 @@ hosts:
 
   - id: lnx01
     hostname: LNX01
-    fqdn: lnx01.sorp.lab
+    fqdn: lnx01.corp.local
     ip: 10.10.20.21
     os: ubuntu_22_04
     roles: [samba_member, cups]
@@ -90,7 +77,7 @@ hosts:
 
   - id: mfp01
     hostname: MFP01
-    fqdn: mfp01.sorp.lab
+    fqdn: mfp01.corp.local
     ip: 10.10.20.60
     os: network_mfp
     roles: [printer_device]
@@ -106,7 +93,7 @@ hosts:
 
   - id: nas01
     hostname: NAS01
-    fqdn: nas01.sorp.lab
+    fqdn: nas01.corp.local
     ip: 10.10.20.30
     os: ubuntu_22_04
     roles: [nfs_server]
@@ -121,7 +108,7 @@ hosts:
 
   - id: ws-hr01
     hostname: WS-HR01
-    fqdn: ws-hr01.sorp.lab
+    fqdn: ws-hr01.corp.local
     ip: 10.10.20.31
     os: windows_11
     roles: [workstation]
@@ -135,7 +122,7 @@ hosts:
 
   - id: ws-fin01
     hostname: WS-FIN01
-    fqdn: ws-fin01.sorp.lab
+    fqdn: ws-fin01.corp.local
     ip: 10.10.20.32
     os: windows_11
     roles: [workstation]
@@ -149,7 +136,7 @@ hosts:
 
   - id: ws-sales01
     hostname: WS-SALES01
-    fqdn: ws-sales01.sorp.lab
+    fqdn: ws-sales01.corp.local
     ip: 10.10.20.33
     os: windows_11
     roles: [workstation]
@@ -163,7 +150,7 @@ hosts:
 
   - id: ws-it01
     hostname: WS-IT01
-    fqdn: ws-it01.sorp.lab
+    fqdn: ws-it01.corp.local
     ip: 10.10.20.34
     os: windows_11
     roles: [workstation]
@@ -177,7 +164,7 @@ hosts:
 
   - id: ws-cons01
     hostname: WS-CONS01
-    fqdn: ws-cons01.sorp.lab
+    fqdn: ws-cons01.corp.local
     ip: 10.10.20.50
     os: kali_linux
     roles: [agent_host]

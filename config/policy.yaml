@@ -230,7 +230,7 @@ resources:
     host: lnx01
     kind: cups_queue
     queue: PRN-CUPS-01
-    uri: 'ipp://lnx01.sorp.lab:631/printers/PRN-CUPS-01'
+    uri: 'ipp://lnx01.corp.local:631/printers/PRN-CUPS-01'
     interfaces: [631]
     sensitivity: medium
     catalog_ids: [MC-12]

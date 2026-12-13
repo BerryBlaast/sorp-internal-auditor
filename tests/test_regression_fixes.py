@@ -324,7 +324,7 @@ def test_sid_to_str_accepts_zero_subauthorities() -> None:
 
 
 def test_ldap_search_includes_primary_group_id() -> None:
-    src = LdapIdentitySource("10.10.20.10")
+    src = LdapIdentitySource("10.10.20.20")
     # S-1-5-21-1-2-3-1101
     user_sid_bytes = (
         b"\x01\x05\x00\x00\x00\x00\x00\x05"
@@ -340,7 +340,7 @@ def test_ldap_search_includes_primary_group_id() -> None:
     fake_conn.response = [
         {
             "type": "searchResEntry",
-            "dn": "CN=svc_ldap,DC=sorp,DC=lab",
+            "dn": "CN=svc_ldap,DC=corp,DC=local",
             "attributes": {
                 "sAMAccountName": "svc_ldap",
                 "objectSid": user_sid_bytes,

@@ -37,7 +37,7 @@ Assessment is permitted **only** against the isolated lab defined in
 
 | Asset class | Examples | Permitted actions |
 |---|---|---|
-| Windows Server 2022 | `DC01`, `FS01` | Port scan, SMB/RPC/LDAP read, share + ACL enumeration, printer config read |
+| Windows Server 2022 | `FS01` (DC + file/print server) | Port scan, SMB/RPC/LDAP read, share + ACL enumeration, printer config read |
 | Ubuntu 22.04 Samba 4.15 | `LNX01` | Port scan, SMB read, share enumeration, CUPS config read |
 | Network MFP | `MFP01` | Port scan, IPP/RAW **interface inspection only** |
 | Department workstations | `WS-*` | Port scan, SMB read only |
