@@ -275,8 +275,15 @@ def parse_subject_records(payload: Mapping[str, Any]) -> list[Subject]:
 
 
 def _subject_records(payload: Mapping[str, Any]) -> list[Subject]:
+    # identities.json keeps users and groups in separate arrays (A68). Older
+    # artifacts folded both into ``subjects``; merging both keys makes the loader
+    # compatible with either layout without changing the calculator.
+    records = [
+        *(payload.get("subjects", []) or []),
+        *(payload.get("groups", []) or []),
+    ]
     subjects: list[Subject] = []
-    for record in payload.get("subjects", []) or []:
+    for record in records:
         if not isinstance(record, Mapping):
             continue
         sid = str(record.get("sid") or "")

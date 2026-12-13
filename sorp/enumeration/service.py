@@ -22,6 +22,7 @@ from sorp.enumeration.identity import (
     LdapIdentitySource,
     SamrIdentitySource,
     parse_identity_payload,
+    split_identity_subjects,
 )
 from sorp.enumeration.nfs import NfsEnumerator
 from sorp.enumeration.ntfs import NtfsEnumerator, targets_from_resources
@@ -407,6 +408,7 @@ class EnumerationService:
             "lab_id": self.targets.lab_id,
             "enumerator_subject": self.enumerator_subject,
         }
+        identity_users, identity_groups = split_identity_subjects(self._subjects)
 
         smb_payload = {
             **common,
@@ -428,7 +430,8 @@ class EnumerationService:
         identity_payload = {
             **common,
             "identity_subject": self.identity_subject,
-            "subjects": [subject.to_dict() for subject in self._subjects],
+            "subjects": [subject.to_dict() for subject in identity_users],
+            "groups": [subject.to_dict() for subject in identity_groups],
         }
         printer_payload = {
             **common,
@@ -470,7 +473,8 @@ class EnumerationService:
                 ),
                 "ntfs_entries": len(self._ntfs_entries),
                 "ntfs_aces": sum(len(s.ntfs_aces) for s in self._ntfs_entries),
-                "subjects": len(self._subjects),
+                "subjects": len(identity_users),
+                "groups": len(identity_groups),
                 "printers": len(self._printers),
                 "print_interfaces": len(self._print_interfaces),
                 "http_admin_responses": len(self._http),
