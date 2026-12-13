@@ -89,11 +89,15 @@ does **not** re-flatten:
 
 - applicable SIDs = subject SID + `Subject.groups` + universal SIDs.
 - universal SIDs auto-applied to authenticated subjects: `S-1-1-0` (Everyone),
-  `S-1-5-11` (Authenticated Users); each application appears in the reason chain
-  with `source="well_known_universal"`.
-- **not** auto-applied: Anonymous, BUILTIN\Administrators, BUILTIN\Users,
-  CREATOR OWNER. These must arrive through Phase 2 membership or be surfaced as a
+  `S-1-5-11` (Authenticated Users), `S-1-5-32-545` (BUILTIN\Users); each
+  application appears in the reason chain with `source="well_known_universal"`.
+- **not** auto-applied: Anonymous, BUILTIN\Administrators, CREATOR OWNER. These
+  must arrive through Phase 2 membership or be surfaced as a
   `unresolved_policy_group` gap.
+- A67: the original Q3 decision excluded BUILTIN\Users on the assumption that AD
+  would enumerate it through `memberOf`. Real AD applies BUILTIN\Users at SID
+  filtering, not as an `objectSid` membership, so auto-application is the correct
+  model. Verified against real `fs01` ACLs on `IT_Admin` and `Public`.
 - a user with an empty `groups[]` is an explicit `empty_groups` evidence gap, not
   "no group access".
 

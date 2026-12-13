@@ -1,9 +1,9 @@
 # Phase 4 — Authenticated Access Verification
 
-> **Phase 4 status: APPROVED-AS-IN-PROGRESS.** The engine is proven offline against
-> reconstructed fixtures. **Phase 4 is not complete and Phase 5 must not open** until
-> `sorp/verify/calibrate.py` has run against the real `fs01` lab (and `lnx01` after
-> A48) and every calibration diff has been resolved (A49).
+> **Phase 4 status: A48 pending (lnx01 Samba calibration); fs01 A49 satisfied
+> 2026-12-12.** The engine is proven offline against reconstructed fixtures, and
+> the real `fs01` calibration matched on 2026-12-12 (A49/A57). Phase 4 completes
+> and Phase 5 opens once the `lnx01` Samba capture is resolved (A48).
 
 Phase 4 answers one question per policy `(subject, resource, op)` pair: **does the
 live server actually behave the way Phase 3 says it should, when the request is made
@@ -79,6 +79,12 @@ an unknown state, or a timestamp that does not end in `Z`.
 
 `match` is stored, never re-derived by Phase 5. A mismatch is a finding, not an
 exception: it appears in `summary.json` under `mismatches` and the run continues.
+
+`observations.jsonl` is append-only across runs. The verify summary line printed to
+stdout is authoritative for the current run. Historical runs are visible by timestamp
+in `meta.json`. Do not count total lines in `observations.jsonl` to derive current-run
+statistics; Phase 5 eval code must read the summary line or use `meta.json`
+timestamps, not raw line counts.
 
 ## 4. What is verifiable, and what is deliberately not
 

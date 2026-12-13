@@ -196,6 +196,8 @@ def _reason_steps(
                 contributed_to_effective_ops=contributed,
             )
         )
+        # A67: UNIVERSAL_SIDS includes BUILTIN\Users (S-1-5-32-545), implicit
+        # for every authenticated domain user via Domain Users.
         if ace.sid in UNIVERSAL_SIDS:
             steps.append(
                 ReasonStep(

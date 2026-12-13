@@ -58,6 +58,16 @@ def resolve_name(sid: str, names: Mapping[str, str] | None = None) -> str:
 
 
 def _group_parents(group_records: Iterable[dict[str, Any]]) -> dict[str, list[str]]:
+    """Build a ``child SID -> parent group SIDs`` map for BFS.
+
+    Two sources are merged so the map survives either direction from the
+    directory:
+
+    * ``members`` is the reverse edge (a group lists the SIDs it contains);
+    * ``groups`` is the forward ``memberOf`` edge (a group lists its parents).
+
+    Real AD returns both as inverses, but a partial capture may contain only one.
+    """
     parents: dict[str, list[str]] = {}
     for group in group_records:
         sid = str(group.get("sid", ""))
@@ -66,7 +76,26 @@ def _group_parents(group_records: Iterable[dict[str, Any]]) -> dict[str, list[st
         for member in group.get("members", []) or []:
             member_sid = str(member)
             parents.setdefault(member_sid, []).append(sid)
-    return parents
+        for parent in group.get("groups", []) or []:
+            parent_sid = str(parent)
+            parents.setdefault(sid, []).append(parent_sid)
+    return {child: sorted(set(edges)) for child, edges in parents.items()}
+
+
+def split_identity_subjects(
+    subjects: Iterable[Subject],
+) -> tuple[list[Subject], list[Subject]]:
+    """Return ``(users, groups)`` for the Phase 2 ``identities.json`` artifact.
+
+    Phase 3 accepts a single subject graph, but the on-disk artifact keeps the
+    two kinds separate so a reader never has to guess whether a record is a
+    policy subject or a group (A68).
+    """
+    users: list[Subject] = []
+    groups: list[Subject] = []
+    for subject in subjects:
+        (groups if subject.kind == "group" else users).append(subject)
+    return users, groups
 
 
 def expand_group_sids(
@@ -109,7 +138,8 @@ def parse_identity_payload(
 
     The payload shape is the one emitted by :class:`LdapIdentitySource` and by the
     ``ldap_groups.json`` fixture: ``subjects`` (users) and ``groups`` (group SIDs
-    with their direct member SIDs).
+    with their direct member SIDs and/or direct parent SIDs).  User records carry
+    direct-group seeds; this function performs the bounded transitive closure.
     """
     if not isinstance(payload, Mapping):
         raise IdentityError("identity payload must be a mapping")
@@ -201,7 +231,7 @@ class LdapIdentitySource:
                 user=bind_user,
                 password=credential.password,
                 authentication=ldap3.SIMPLE,
-                receive_timeout=self.timeout,
+                receive_timeout=int(self.timeout),
                 auto_bind=True,
             )
         except Exception as exc:  # pragma: no cover - live only
@@ -220,78 +250,107 @@ class LdapIdentitySource:
     def _search_directory(
         self, connection: Any, ldap3: Any
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-        """Read users and groups in one pass so ``member`` DNs map to SIDs.
+        """Read users and groups, resolving ``memberOf``/``member`` DNs to SIDs.
 
-        AD stores ``member`` as a distinguished name, not a SID. Mapping every
-        user *and* group DN before translating members is what makes nested-group
-        expansion correct for real directories.
+        AD stores ``memberOf`` (user -> parent group) and ``member`` (group ->
+        child) as distinguished names, never as SIDs.  Both branches are fetched
+        with their own filter, then a single DN -> SID table is built from every
+        entry *before* any translation happens.  That ordering is what makes
+        nested groups (MC-06) and mixed-case DNs resolve correctly.
+
+        The returned user ``groups`` are direct seeds: the primary group from
+        ``primaryGroupID`` plus every direct ``memberOf`` group.  Transitive
+        expansion is performed by :func:`parse_identity_payload`, which bounds
+        the BFS with the lab's ``max_group_depth``.
         """
-        entries = self._paged_search(
+        user_entries = self._paged_search(
             connection,
             ldap3,
-            "(&(|(&(objectClass=user)(!(objectClass=computer)))(objectClass=group))(objectSid=*))",
+            "(&(&(objectClass=user)(!(objectClass=computer)))(objectSid=*))",
             [
                 "sAMAccountName",
                 "objectSid",
                 "displayName",
-                "member",
+                "cn",
+                "memberOf",
                 "primaryGroupID",
                 "distinguishedName",
                 "objectClass",
             ],
         )
-        dn_to_sid: dict[str, str] = {}
-        users: list[dict[str, Any]] = []
-        raw_groups: list[dict[str, Any]] = []
+        group_entries = self._paged_search(
+            connection,
+            ldap3,
+            "(&(objectClass=group)(objectSid=*))",
+            [
+                "sAMAccountName",
+                "objectSid",
+                "cn",
+                "member",
+                "memberOf",
+                "distinguishedName",
+                "objectClass",
+            ],
+        )
 
-        for entry in entries:
-            attrs = entry.get("attributes", {})
+        # Pass 1: map every user and group DN to its canonical SID.  Case is
+        # folded because AD may return a memberOf DN with different casing than
+        # the distinguishedName used to fetch the entry.
+        dn_to_sid: dict[str, str] = {}
+        for entry in [*user_entries, *group_entries]:
+            attrs = entry.get("attributes") or {}
+            sid_bytes = _first_bytes(attrs.get("objectSid"))
+            if sid_bytes is None:
+                continue
+            dn = _first_str(attrs.get("distinguishedName")) or str(entry.get("dn") or "")
+            if dn:
+                dn_to_sid[dn.lower()] = sid_to_str(sid_bytes)
+
+        users: list[dict[str, Any]] = []
+        for entry in user_entries:
+            attrs = entry.get("attributes") or {}
+            classes = {str(c).lower() for c in _as_list(attrs.get("objectClass"))}
+            if "user" not in classes or "computer" in classes:
+                continue
             sid_bytes = _first_bytes(attrs.get("objectSid"))
             if sid_bytes is None:
                 continue
             sid = sid_to_str(sid_bytes)
-            dn = str(attrs.get("distinguishedName") or entry.get("dn") or "")
-            if dn:
-                dn_to_sid[dn.lower()] = sid
-            classes = {str(c).lower() for c in attrs.get("objectClass", []) or []}
             name = _first_str(attrs.get("sAMAccountName")) or sid
-            if "group" in classes:
-                raw_groups.append(
-                    {
-                        "sid": sid,
-                        "name": name,
-                        "members": list(attrs.get("member") or []),
-                    }
-                )
-            elif "user" in classes and "computer" not in classes:
-                direct_groups: list[str] = []
-                primary_gid = _first_str(attrs.get("primaryGroupID"))
-                if primary_gid and "-" in sid:
-                    domain_prefix = sid.rsplit("-", 1)[0]
-                    direct_groups.append(f"{domain_prefix}-{primary_gid}")
-                users.append(
-                    {
-                        "id": name,
-                        "sid": sid,
-                        "name": _first_str(attrs.get("displayName")) or name,
-                        "kind": "user",
-                        "groups": direct_groups,
-                    }
-                )
-
-        groups: list[dict[str, Any]] = []
-        for group in raw_groups:
-            members = [
-                dn_to_sid.get(str(member).lower(), str(member))
-                for member in group.get("members", [])
-            ]
-            groups.append(
+            direct_groups = set(_translate_dns(_as_list(attrs.get("memberOf")), dn_to_sid))
+            primary_gid = _first_str(attrs.get("primaryGroupID"))
+            if primary_gid and "-" in sid:
+                domain_prefix = sid.rsplit("-", 1)[0]
+                direct_groups.add(f"{domain_prefix}-{primary_gid}")
+            users.append(
                 {
-                    "sid": group["sid"],
-                    "name": group["name"],
-                    "members": sorted(member for member in members if member),
+                    "id": name,
+                    "sid": sid,
+                    "name": _first_str(attrs.get("displayName")) or name,
+                    "kind": "user",
+                    "groups": sorted(direct_groups),
                 }
             )
+
+        groups: list[dict[str, Any]] = []
+        for entry in group_entries:
+            attrs = entry.get("attributes") or {}
+            classes = {str(c).lower() for c in _as_list(attrs.get("objectClass"))}
+            if "group" not in classes:
+                continue
+            sid_bytes = _first_bytes(attrs.get("objectSid"))
+            if sid_bytes is None:
+                continue
+            groups.append(
+                {
+                    "sid": sid_to_str(sid_bytes),
+                    "name": _first_str(attrs.get("sAMAccountName"))
+                    or sid_to_str(sid_bytes),
+                    "members": _translate_dns(_as_list(attrs.get("member")), dn_to_sid),
+                    "groups": _translate_dns(_as_list(attrs.get("memberOf")), dn_to_sid),
+                }
+            )
+
         return (
             sorted(groups, key=lambda g: g["sid"]),
             sorted(users, key=lambda u: (u["id"], u["sid"])),
@@ -477,6 +536,35 @@ def _first_str(value: Any) -> str:
     if isinstance(value, (list, tuple)):
         return str(value[0]) if value else ""
     return "" if value is None else str(value)
+
+
+def _as_list(value: Any) -> list[Any]:
+    """Normalise an LDAP attribute to a list.
+
+    ldap3 returns multi-valued attributes as lists but may return a single value
+    as a scalar.  Iterating a scalar string would walk its characters, silently
+    breaking ``member``/``memberOf``/``objectClass`` handling.
+    """
+    if value is None:
+        return []
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    return [value]
+
+
+def _translate_dns(dns: Iterable[Any], dn_to_sid: Mapping[str, str]) -> list[str]:
+    """Translate distinguished names to canonical SIDs, case-insensitively.
+
+    ``dn_to_sid`` keys must already be lower-cased.  DNs that are not in the
+    table are dropped rather than guessed; they are outside the enumerated
+    naming context or refer to an object that no longer exists.
+    """
+    resolved = {
+        dn_to_sid[str(dn).lower()]
+        for dn in dns
+        if dn and str(dn).lower() in dn_to_sid
+    }
+    return sorted(resolved)
 
 
 def _first_bytes(value: Any) -> bytes | None:

@@ -400,6 +400,25 @@ The sandbox may be empty. SORP creates `sorp-canary-<run_id>-<subject>-<op>` ins
 it, reads it back, and deletes it in a `finally` block. SORP must never delete a
 file it did not create; the lab build should leave no other files in the sandbox.
 
+**Sandbox inheritance.** The sandbox must inherit the parent's custom ACEs, not
+just the OS defaults. Expected for `IT_Admin\_sorp_sandbox`: orphan SID
+`S-1-5-21-1664528473-1905383713-4079965525-1116` Full Control, Domain Admins Full
+Control, SYSTEM Full Control, GG_IT_Admins Modify, BUILTIN\Administrators Full
+Control, BUILTIN\Users Read+Execute + AppendData. For `Public\_sorp_sandbox`:
+Everyone Full Control (MC-05 propagates), SYSTEM Full Control,
+BUILTIN\Administrators Full Control, BUILTIN\Users Read+Execute + AppendData.
+
+After creating canaries, verify sandbox inheritance matches the parent:
+`icacls <share>\_sorp_sandbox | Compare-Object (icacls <share>)`. If the sandbox
+shows only BUILTIN\Administrators/Users defaults, re-inherit and reset:
+
+```powershell
+icacls "C:\Shares\IT\_sorp_sandbox" /inheritance:e
+icacls "C:\Shares\IT\_sorp_sandbox" /reset /T
+icacls "C:\Shares\Public\_sorp_sandbox" /inheritance:e
+icacls "C:\Shares\Public\_sorp_sandbox" /reset /T
+```
+
 For lnx01, provision the same sandbox only after A48 calibration lands; until then
 every lnx01 verification row is recorded as `not_verifiable` with reason
 `deferred_a48`.
