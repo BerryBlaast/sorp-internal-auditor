@@ -23,7 +23,24 @@ from sorp.perms import (
     compute_policy_permissions,
     load_enumeration_artifacts,
 )
-from sorp.runtime import KillSwitchError, RunContext, new_run_id, require_kill_switch
+from sorp.runtime import (
+    KillSwitchError,
+    RunContext,
+    dumps_deterministic,
+    new_run_id,
+    require_kill_switch,
+)
+from sorp.eval import (
+    BaselineError,
+    BaselineSettings,
+    ReportError,
+    capture_to_csv,
+    compare_run,
+    load_baseline,
+    load_catalog,
+    run_baseline_capture,
+    write_matrix,
+)
 from sorp.verify.calibrate import CalibrationError
 from sorp.verify.engine import VerificationEngine, VerifyError, VerifySettings
 from sorp.verify.probes.print import live_queue_property_reader
@@ -39,7 +56,7 @@ COMMANDS = (
     "remediate",
     "run-all",
 )
-NOT_IMPLEMENTED = set(COMMANDS) - {"discover", "enumerate", "perms", "verify"}
+NOT_IMPLEMENTED = set(COMMANDS) - {"discover", "enumerate", "perms", "verify", "eval"}
 
 LOGGER = logging.getLogger("sorp")
 
@@ -95,6 +112,36 @@ def build_parser() -> argparse.ArgumentParser:
         "--host",
         default="fs01",
         help="Host id in targets.yaml to calibrate against (default: fs01)",
+    )
+
+    eval_parser = sub.add_parser(
+        "eval", help="Phase 5: compare SORP findings against the baseline capture"
+    )
+    eval_parser.add_argument(
+        "--run-dir",
+        default="",
+        help="run directory holding verify/perms/enumeration artifacts (default: latest)",
+    )
+    eval_parser.add_argument(
+        "--baseline-dir",
+        default="",
+        help="pre-captured baseline directory (default: latest baseline-* under --runs-root)",
+    )
+    eval_parser.add_argument(
+        "--run-baseline",
+        action="store_true",
+        help="capture a fresh baseline with nmap/smbmap/enum4linux-ng "
+             "(requires SORP_KILL_SWITCH=1); records per-tool timestamps",
+    )
+    eval_parser.add_argument(
+        "--catalog",
+        default="docs/misconfig_catalog.md",
+        help="catalog markdown (default: docs/misconfig_catalog.md)",
+    )
+    eval_parser.add_argument(
+        "--out-dir",
+        default="",
+        help="output directory inside the run (default: [paths] eval_dir = eval)",
     )
 
     for name in NOT_IMPLEMENTED:
@@ -501,6 +548,236 @@ def cmd_verify(args: argparse.Namespace) -> int:
     return 0
 
 
+def _latest_verify_run(runs_root: str | Path) -> Path:
+    root = Path(runs_root)
+    candidates = sorted(
+        (p for p in root.glob("*") if (p / "verify" / "observations.jsonl").exists()),
+        key=lambda p: p.name,
+    )
+    if not candidates:
+        raise BaselineError(
+            f"no verification run under {root}; run `python main.py verify` first"
+        )
+    return candidates[-1]
+
+
+def _latest_baseline_dir(runs_root: str | Path) -> Path:
+    root = Path(runs_root)
+    candidates = []
+    for path in root.glob("*"):
+        if not path.is_dir():
+            continue
+        has_nmap = (path / "nmap.xml").exists()
+        has_enum = any(path.glob("enum4linux*.txt"))
+        has_smbmap = any(path.glob("smbmap*.txt"))
+        if (has_nmap or has_enum) and has_smbmap:
+            candidates.append(path)
+    if not candidates:
+        raise BaselineError(
+            f"no baseline capture under {root}; pass --baseline-dir or --run-baseline"
+        )
+    return sorted(candidates, key=lambda p: p.name)[-1]
+
+
+def _load_json(path: str | Path) -> dict:
+    p = Path(path)
+    if not p.exists():
+        raise BaselineError(f"required artifact not found: {p}")
+    try:
+        payload = json.loads(p.read_text(encoding="utf-8"))
+    except Exception as exc:  # noqa: BLE001 - surface the parse failure plainly
+        raise BaselineError(f"cannot read artifact {p}: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise BaselineError(f"artifact {p} is not a JSON object")
+    return payload
+
+
+def _load_jsonl(path: str | Path) -> list[dict]:
+    p = Path(path)
+    if not p.exists():
+        raise BaselineError(f"required artifact not found: {p}")
+    rows: list[dict] = []
+    for number, line in enumerate(p.read_text(encoding="utf-8").splitlines(), start=1):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise BaselineError(f"bad JSONL at {p}:{number}: {exc}") from exc
+        if isinstance(row, dict):
+            rows.append(row)
+    return rows
+
+
+def _acl_rel(host_id: str, share: str, path: str) -> str:
+    """Return the ACL entry suffix for a policy resource (``root`` or ``Q4``)."""
+    text = str(path or "").replace("/", "\\")
+    marker = "\\" + str(share)
+    index = text.find(marker)
+    if index < 0:
+        return "root"
+    rest = text[index + len(marker) :].strip("\\")
+    return rest.replace("\\", "/") if rest else "root"
+
+
+def _raw_acl_map(enum_dir: Path, policy: dict) -> dict[str, list[dict]]:
+    """Map policy resource ids to the raw NTFS ACEs collected in Phase 2.
+
+    Phase 3 drops an unresolved ACE from every subject's reason chain (no live
+    subject is a member), but MC-04 needs that orphan grant to be *surfaced*.
+    This keeps the raw evidence available to the comparison without changing
+    any Phase 3 output.
+    """
+    path = enum_dir / "ntfs_acl.json"
+    if not path.exists():
+        return {}
+    payload = _load_json(path)
+    by_key: dict[tuple[str, str, str], list[dict]] = {}
+    for entry in payload.get("entries", []) or []:
+        entry_id = str(entry.get("id") or "")
+        parts = entry_id.split(":")
+        if len(parts) < 3:
+            continue
+        host, share, rel = parts[0], parts[1], ":".join(parts[2:])
+        aces = [ace for ace in entry.get("ntfs_aces", []) or [] if isinstance(ace, dict)]
+        by_key.setdefault((host, share, rel), []).extend(aces)
+    mapping: dict[str, list[dict]] = {}
+    for resource in policy.get("resources", []) or []:
+        if str(resource.get("kind") or "") != "smb_share":
+            continue
+        host = str(resource.get("host") or "")
+        share = str(resource.get("share") or "")
+        rel = _acl_rel(host, share, str(resource.get("path") or ""))
+        aces = by_key.get((host, share, rel))
+        if aces:
+            mapping[str(resource.get("id") or "")] = aces
+    return mapping
+
+
+def _write_json_file(path: Path, payload: object) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(dumps_deterministic(payload), encoding="utf-8")
+    return path
+
+
+def cmd_eval(args: argparse.Namespace) -> int:
+    # Eval reads artifacts only. The network kill switch gates the optional
+    # live capture (--run-baseline), not the comparison itself (SN3).
+    lab = load_ini(args.ini)
+    policy_path = lab.get("paths", "policy", fallback="config/policy.yaml")
+    policy = load_policy(policy_path)
+
+    catalog_path = Path(args.catalog)
+    if not catalog_path.exists():
+        raise BaselineError(f"catalog not found: {catalog_path}")
+    entries, clause = load_catalog(catalog_path)
+
+    if getattr(args, "run_baseline", False):
+        require_kill_switch()  # before config load, nmap, SMB, or any socket
+        targets = load_targets(args.targets)
+        settings = BaselineSettings.from_lab(lab)
+        credentials = load_credentials(targets, subjects=["it.admin"], strict=False)
+        credential = credentials.get("it.admin")
+        cred_map: dict[str, dict[str, str]] = {}
+        if credential is not None:
+            cred_map["it.admin"] = {
+                "username": credential.username,
+                "password": credential.password,
+            }
+        capture_root = Path(args.runs_root) / f"baseline-{new_run_id()}"
+        capture_root, timings = run_baseline_capture(
+            capture_root,
+            ports=list(targets.ports),
+            settings=settings,
+            hosts=[host.ip for host in targets.enabled_hosts],
+            credentials=cred_map,
+        )
+        baseline = load_baseline(capture_root, source="live", timings=timings)
+    else:
+        baseline_dir = (
+            Path(args.baseline_dir)
+            if args.baseline_dir
+            else _latest_baseline_dir(args.runs_root)
+        )
+        baseline = load_baseline(baseline_dir)
+
+    run_dir = Path(args.run_dir) if args.run_dir else _latest_verify_run(args.runs_root)
+    ctx = _open_run(args.runs_root, run_dir)
+    obs_file = lab.get("paths", "obs_file", fallback="verify/observations.jsonl")
+    perms_file = lab.get("paths", "perms_file", fallback="perms/effective.json")
+    enum_dir = ctx.directory / lab.get("paths", "enum_dir", fallback="enumeration")
+
+    observations = _load_jsonl(ctx.directory / obs_file)
+    permissions = _load_json(ctx.directory / perms_file).get("permissions", [])
+    identities_path = enum_dir / "identities.json"
+    identities = _load_json(identities_path) if identities_path.exists() else None
+
+    comparison = compare_run(
+        catalog=entries,
+        clause=clause,
+        policy=policy,
+        permissions=permissions,
+        observations=observations,
+        identities=identities,
+        baseline=baseline.to_dict(),
+        raw_acls=_raw_acl_map(enum_dir, policy),
+        run_id=ctx.run_id,
+        lab_id=str(policy.get("lab_id") or ""),
+    )
+
+    out_name = str(args.out_dir or lab.get("paths", "eval_dir", fallback="eval"))
+    out_arg = Path(out_name)
+    out_dir = out_arg if out_arg.is_absolute() else ctx.directory / out_arg
+    baseline_path = _write_json_file(out_dir / "baseline.json", baseline.to_dict())
+    csv_path = out_dir / "baseline.csv"
+    csv_path.write_text(capture_to_csv(baseline), encoding="utf-8")
+    comparison_path = _write_json_file(out_dir / "comparison.json", comparison)
+    matrix_paths = write_matrix(out_dir, comparison, catalog_clause=clause)
+
+    denominator = comparison["denominator"]
+    line_a = comparison["sorp"]["line_a"]
+    line_b = comparison["sorp"]["line_b"]
+    primary = comparison["baseline"]["primary"]
+    ctx.meta["eval"] = {
+        "baseline": baseline.source,
+        "baseline_dir": baseline.directory,
+        "baseline_findings": len(baseline.findings),
+        "baseline_assertive": sum(1 for f in baseline.findings if f.asserts_violation),
+        "sensitivity_claims": len(baseline.sensitivity_claims),
+        "scored": denominator["scored"],
+        "live_access": denominator["live_access"],
+        "not_verifiable": denominator["not_verifiable"],
+        "line_a": line_a["detected"],
+        "line_b": line_b["detected"],
+        "baseline_primary": primary["detected"],
+        "baseline_fp": len(primary["false_positives"]),
+        "mc06": comparison["mc06"]["status"],
+    }
+    ctx.write_meta()
+
+    print(f"run:       {ctx.directory}")
+    print(f"baseline:  {baseline.directory} ({baseline.source})")
+    print(
+        "scored:    "
+        f"{denominator['scored']}/{denominator['live_access']} access-verifiable "
+        f"(not_verifiable={denominator['not_verifiable']})"
+    )
+    print(
+        f"sorp:      line_a={line_a['detected']}/{line_a['denominator']} "
+        f"line_b={line_b['detected']}/{line_b['denominator']} "
+        f"fp={len(comparison['sorp']['false_positives']['violations'])}"
+    )
+    print(
+        f"baseline:  primary={primary['detected']}/{primary['denominator']} "
+        f"fp={len(primary['false_positives'])} "
+        f"sensitivity_claims={comparison['baseline']['sensitivity']['claims']}"
+    )
+    print(f"mc-06:     {comparison['mc06']['status']}")
+    print(f"output:    {comparison_path}")
+    print(f"matrix:    {matrix_paths['markdown']}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -524,6 +801,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_enumerate(args)
         if args.command == "verify":
             return cmd_verify(args)
+        if args.command == "eval":
+            return cmd_eval(args)
         return cmd_perms(args)
     except (
         ConfigError,
@@ -534,6 +813,8 @@ def main(argv: list[str] | None = None) -> int:
         PermsError,
         VerifyError,
         CalibrationError,
+        BaselineError,
+        ReportError,
     ) as exc:
         LOGGER.error("%s", exc)
         return 1
