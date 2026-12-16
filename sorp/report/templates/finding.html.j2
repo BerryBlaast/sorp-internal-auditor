@@ -1,0 +1,148 @@
+    <article class="finding-card" id="finding-{{ finding.mc|lower }}">
+      <div class="finding-head">
+        <div>
+          <h3>{{ finding.mc }} — {{ finding.catalog.observed }}</h3>
+          <div class="finding-meta">
+            {{ finding.host }} · <span class="mono">{{ finding.resource }}</span> ·
+            {{ finding.catalog.status }} ·
+            <span class="badge {{ finding.severity.band }}">{{ finding.severity.band }}</span>
+            <span class="badge {{ finding.kind }}">{{ finding.display_kind }}</span>
+          </div>
+        </div>
+        <div class="finding-meta" style="text-align:right">
+          risk_score <strong>{{ finding.severity.risk_score }}</strong><br>
+          CVSS <strong>{{ finding.cvss.score }}</strong> ({{ finding.cvss.rating }})
+        </div>
+      </div>
+
+      <dl class="kv">
+        <dt>MC ID &amp; catalog description</dt>
+        <dd><strong>{{ finding.mc }}</strong> — {{ finding.catalog_description }}</dd>
+        <dt>Affected resource / host</dt>
+        <dd><span class="mono">{{ finding.resource }}</span> on <strong>{{ finding.host }}</strong>
+          ({{ finding.catalog.policy_resource }})</dd>
+        <dt>Subject</dt>
+        <dd>{{ finding.subject }}</dd>
+        {% if finding.kind == "latent" %}
+          <dt>Classification</dt>
+          <dd>latent — no effective access observed; masked by share∩NTFS intersection</dd>
+        {% else %}
+          <dt>Violating operations</dt>
+          <dd class="mono">{{ finding.violating_ops|join(", ") or "—" }}</dd>
+          <dt>Effective exposure ops</dt>
+          <dd class="mono">{{ finding.effective_exposure_ops|join(", ") or "—" }}</dd>
+        {% endif %}
+        <dt>Evidence refs</dt>
+        <dd>
+          {% if finding.evidence %}
+            <ul>
+              {% for ev in finding.evidence %}
+                <li>
+                  <span class="mono">{{ ev.obs_id }}</span> —
+                  {{ ev.subject }} {{ ev.op }} (observed={{ ev.observed }}, expected={{ ev.expected }})
+                  · <span class="mono">{{ ev.evidence_path }}</span>
+                  {% if ev.cause %} · cause: {{ ev.cause }}{% endif %}
+                  {% if ev.groups %} · groups: {{ ev.groups|join(", ") }}{% endif %}
+                </li>
+              {% endfor %}
+            </ul>
+          {% else %}
+            {% for ref in finding.evidence_refs %}<span class="mono">{{ ref }}</span>{% if not loop.last %}; {% endif %}{% endfor %}
+          {% endif %}
+        </dd>
+      </dl>
+
+      {% if finding.kind == "latent" %}
+        <h4>Masked ACL over-grants</h4>
+        <table>
+          <thead><tr><th>Principal</th><th>Layer</th><th>Rights</th><th>Contributed to effective ops</th></tr></thead>
+          <tbody>
+            {% for ace in finding.latent_aces %}
+              <tr>
+                <td class="mono">{{ ace.principal }}</td>
+                <td>{{ ace.layer }}</td>
+                <td class="mono">{{ ace.rights|join(", ") }}</td>
+                <td>{{ "yes" if ace.contributed else "masked" }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      {% endif %}
+
+      <h4>Effective permission reason chains (contributing ACEs)</h4>
+      {% if finding.effective_permissions %}
+        {% for perm in finding.effective_permissions %}
+          <p class="small">
+            <strong>{{ perm.subject }}</strong> effective ops:
+            <span class="mono">{{ perm.effective_ops|join(", ") or "—" }}</span>
+            · allowed: <span class="mono">{{ perm.allowed_ops|join(", ") or "—" }}</span>
+            {% if perm.evidence_gap %} · gap: {{ perm.evidence_gap }}{% endif %}
+          </p>
+          {% if perm.reason_chain %}
+            <table>
+              <thead><tr><th>Source</th><th>Principal</th><th>SID</th><th>Rights</th><th>Inherited</th><th>Note</th></tr></thead>
+              <tbody>
+                {% for ace in perm.reason_chain %}
+                  <tr>
+                    <td>{{ ace.source }}</td>
+                    <td>{{ ace.name }}</td>
+                    <td class="mono">{{ ace.sid }}</td>
+                    <td class="mono">{{ ace.rights|join(", ") }}</td>
+                    <td>{{ "yes" if ace.inherited else "no" }}</td>
+                    <td>{{ ace.note or "—" }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          {% else %}
+            <p class="small">No contributing ACE entries recorded for {{ perm.subject }}.</p>
+          {% endif %}
+        {% endfor %}
+      {% else %}
+        <p class="small">No effective permission record for the selected subjects.</p>
+      {% endif %}
+
+      <h4>CVSS 3.1 vector, score and justification</h4>
+      <p>
+        <strong class="mono">{{ finding.cvss.vector }}</strong>
+        — base score <strong>{{ finding.cvss.score }}</strong> ({{ finding.cvss.rating }}).
+        {{ finding.cvss.justification }}
+      </p>
+      {% if finding.sub_findings|length > 1 %}
+        <table>
+          <thead><tr><th>Sub-finding</th><th>Kind</th><th>Vector</th><th>Score</th><th>Justification</th></tr></thead>
+          <tbody>
+            {% for sub in finding.sub_findings %}
+              <tr>
+                <td class="mono">{{ sub.id }}</td>
+                <td>{{ sub.kind }} — {{ sub.label }}</td>
+                <td class="mono">{{ sub.cvss.vector }}</td>
+                <td>{{ sub.cvss.score }} ({{ sub.cvss.rating }})</td>
+                <td>{{ sub.cvss.justification }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      {% endif %}
+
+      <h4>Severity decomposition (band inherited from catalog)</h4>
+      <p>
+        <strong>{{ finding.severity.band }}</strong>
+        (source: {{ finding.severity.band_source }}) ·
+        S = {{ finding.severity.axes.sensitivity_weight }} ({{ finding.severity.axes.sensitivity_level }}) ×
+        E = {{ finding.severity.axes.exposure_weight }} ({{ finding.severity.axes.exposure_ops|join(", ") or "—" }}) ×
+        P = {{ finding.severity.axes.privilege_weight }} ({{ finding.severity.axes.privilege_levels|join(", ") }}) =
+        <strong>risk_score {{ finding.severity.risk_score }}</strong>
+      </p>
+
+      <h4>Remediation</h4>
+      <p>
+        <em>{{ finding.remediation.label }}.</em> {{ finding.remediation.text }}
+      </p>
+      {% if finding.rationale %}
+        <p class="small"><strong>SORP rationale:</strong> {{ finding.rationale }}</p>
+      {% endif %}
+      {% if finding.notes %}
+        <p class="small"><strong>Note:</strong> {{ finding.notes }}</p>
+      {% endif %}
+    </article>
