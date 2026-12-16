@@ -1,0 +1,158 @@
+# SORP — Phase 7 Remediation Bundle
+
+Phase 7 turns a Phase 6 `report.json` plus `config/policy.yaml` into an
+operator-applied remediation bundle. It **never executes** changes itself:
+there is no `--apply` flag and no WinRM/SSH/impacket remote transport. The
+operator runs the generated PowerShell locally on `fs01` and then re-runs the
+normal enumerate → perms → verify pipeline to prove the result.
+
+## 1. Command
+
+```bash
+# Generate scripts only (default; no changes anywhere)
+python main.py remediate \
+  --report runs/20261213T045429047861Z/report/report.json \
+  --out-dir runs/20261213T045429047861Z-p7/remediate
+
+# Compare pre-remediation, post-remediation and second-apply verify passes
+python main.py remediate diff \
+  --before-run runs/20261213T045429047861Z-p7-before \
+  --after-run runs/20261213T045429047861Z-p7-after \
+  --idempotent-run runs/20261213T045429047861Z-p7-idempotent
+```
+
+Without `--report`, the latest `runs/*/report/report.json` is used and the
+default output directory is `runs/<report-run>-p7/remediate`. `remediate diff`
+computes A70 Line A / Line B directly from each pass's `perms/effective.json`,
+`verify/observations.jsonl` and raw `enumeration/ntfs_acl.json`; it does **not**
+invoke the Phase 5 `eval` command.
+
+## 2. Bundle layout
+
+| File | Role |
+|---|---|
+| `remediation.ps1` | Executable apply script for `fs01` (PowerShell 5.1+, RSAT ActiveDirectory). Snapshots first, is idempotent, verifies its own final state |
+| `remediation.sh` | **Advisory template only** — labelled `ADVISORY TEMPLATE ONLY — no confirmed lnx01 finding exists (A48 deferred)`; never auto-applied to `lnx01`/`mfp01` |
+| `remediation.json` | Deterministic plan: target, source report, per-finding commands, `not_generated` entries, counts, script SHA256 hashes, snapshot/rollback references |
+| `remediation-rollback.ps1` | Restores pre-change state from `snapshots/pre/`; `-IncludeRebuild` restores `snapshots/pre-rebuild/` |
+| `remediation-rollback.sh` | Advisory rollback template for the deferred Linux side (no changes applied) |
+| `remediate-mc06-rebuild.ps1` | MC-06 rebuild pre-step (exact R4 commands, local RSAT, snapshots to `snapshots/pre-rebuild/`) |
+| `snapshots/pre/` | Populated on `fs01` by `remediation.ps1` before the first change; `snapshot-plan.json` lists expected files |
+| `manifest.json` | Orchestration record: source report, target, script hashes, commands, pass IDs/counts, snapshot/rollback paths, diff result |
+
+`remediation.sh` and `remediation-rollback.sh` are intentionally non-mutating
+templates. Printer ACL commands are not generated because MC-10/MC-11 are
+evidence gaps (A39/A48).
+
+## 3. Credentials and operator model
+
+* Target host: `fs01` (`fs01.corp.local`), run locally as local Administrator
+  with RSAT ActiveDirectory PowerShell.
+* AD operations use `CORP\it.admin`. Every PowerShell script accepts
+  `-AdminUser` and `-AdminPassword`; if no password is passed it reads
+  `$env:SORP_CRED_IT_ADMIN_PASSWORD` and falls back to
+  `Read-Host -AsSecureString`. No password is ever embedded in a generated
+  file.
+* `-WhatIf` previews changes. `-SkipVerify` skips the script's own post-apply
+  state check (the authoritative proof remains the before/after SORP verify
+  runs).
+
+## 4. Confirmed findings → recipes
+
+Only the 7 confirmed Phase 6 findings receive executable commands, plus the
+MC-06 pre-step/post-rebuild remediation. MC-01 and MC-02 are latent findings
+and still receive executable ACL removals.
+
+| MC | Commands (intent) |
+|---|---|
+| MC-01 | Revoke `Everyone` and `Authenticated Users` from `HR_Shared` share; grant `CORP\GG_HR_Staff` Change and `CORP\Domain Admins` Full |
+| MC-02 | `icacls C:\Shares\Finance /remove:g *S-1-5-11` (Authenticated Users) |
+| MC-03 | `icacls C:\Shares\Sales\Q4 /remove:g CORP\GG_Sales_EMEA`; keep `/inheritance:r` protected |
+| MC-04 | Remove orphan SID `*S-1-5-21-1664528473-1905383713-4079965525-1116` from `C:\Shares\IT`; remove `consultant` from `GG_IT_Admins` |
+| MC-05 | Revoke `Everyone` from `Public` share + NTFS; grant staff subjects Read/`(OI)(CI)RX` and `it.admin` Full/`(OI)(CI)F` |
+| MC-06 | Post-rebuild: remove `GG_Sales_Staff` from `DL_HR_Managers`; keep the `DL_HR_Managers` ACE |
+| MC-09 | Revoke `Authenticated Users` from `Sales_Shared`; grant `CORP\GG_Sales_Staff` Change and `CORP\Domain Admins` Full; remove `hr.user` from `GG_Sales_Staff` if present |
+| MC-16 | Revoke `Authenticated Users` from `IT_Admin` share |
+
+`not_generated` entries in `remediation.json`:
+
+* MC-07, MC-10–MC-15 and MC-08 (hardening-only): `evidence gap — no confirmed finding`.
+* D-NFS-01, D-NFS-02: `deferred per A2`.
+
+### Recipe subtleties
+
+* **MC-03 (Q4 inheritance):** Q4's ACL is already protected. Re-enabling
+  inheritance from `Sales_Shared` would re-grant `GG_Sales_Staff` Modify and
+  keep `sales.user` in violation, because the policy models Q4 as IT-only.
+  The recipe removes `GG_Sales_EMEA` and explicitly keeps inheritance
+  protected.
+* **MC-05 (Public subjects):** `GG_AllStaff` is not present in the real
+  identity artifact, so Public is granted to the policy subjects explicitly
+  rather than to an unresolved group.
+* **MC-09 (identity drift):** the share over-grant alone leaves `hr.user` in
+  `GG_Sales_Staff` (directly or through the pre-rebuild nesting). The recipe
+  revokes the share ACE and removes `hr.user` from `GG_Sales_Staff` when
+  present, clearing both causes.
+
+## 5. MC-06 rebuild pre-step (A84 / R4)
+
+MC-06 cannot be scored on the real lab build until the documented B.2
+misconfiguration is restored (A73). Before the before-pass, run locally on
+`fs01`:
+
+```powershell
+.\remediate-mc06-rebuild.ps1
+```
+
+It runs the exact R4 commands (after capturing `snapshots/pre-rebuild/`):
+
+```powershell
+Remove-ADGroupMember -Identity GG_Sales_Staff -Members DL_HR_Managers
+Add-ADGroupMember -Identity DL_HR_Managers -Members GG_Sales_Staff
+icacls "C:\Shares\HR" /grant "CORP\DL_HR_Managers:(OI)(CI)M"
+```
+
+After this pre-step MC-06 is the 8th confirmed finding in the before-pass.
+`remediation.ps1` then performs the actual MC-06 remediation (removing
+`GG_Sales_Staff` from `DL_HR_Managers`) as part of the same apply run. The
+rebuild is a pre-step, not the remediation target itself.
+
+## 6. Snapshots and rollback (A86 / R6)
+
+`remediation.ps1` writes, before the first change:
+
+* `ntfs-<slug>.acl` (`icacls /save /t /c`) and `ntfs-<slug>.acl.xml`
+  (`Get-Acl | Export-Clixml`) for `HR`, `Finance`, `Sales`, `Sales\Q4`, `IT`,
+  `Public`;
+* `share-<name>.csv` (`Get-SmbShareAccess | Export-Csv`) and
+  `share-<name>.xml` (`Get-SmbShare | Export-Clixml`) for every share;
+* `ad-<group>.csv` (`Get-ADGroupMember | Export-Csv`) for `DL_HR_Managers`,
+  `GG_Sales_Staff`, `GG_IT_Admins`;
+* a `snapshot.json` marker.
+
+`remediation-rollback.ps1` restores NTFS ACLs with `icacls /restore` (falling
+back to `Set-Acl` from the Clixml snapshot), restores share ACLs by revoking
+current entries and re-granting from the CSV, and reconciles AD memberships
+against the CSV. `-IncludeRebuild` switches the snapshot directory to
+`snapshots/pre-rebuild/` so the original pre-rebuild group direction and HR
+ACL can be restored. Rollback refuses to run if no `snapshot.json` exists.
+
+## 7. Apply and idempotency procedure (A87 / R3–R5)
+
+1. Confirm `fs01` is online/reachable and record the time (landing evidence).
+2. Run `remediate-mc06-rebuild.ps1` locally on `fs01`.
+3. Run a fresh SORP pass into `runs/<p7>-before/` (enumerate → perms → verify).
+4. Run `remediation.ps1` locally on `fs01` (first apply).
+5. Run a fresh SORP pass into `runs/<p7>-after/`.
+6. Run `remediation.ps1` again (second apply): every step should log `[skip]`
+   and the script should finish clean.
+7. Run a fresh SORP pass into `runs/<p7>-idempotent/`.
+8. Run `python main.py remediate diff --before-run ... --after-run ...
+   --idempotent-run ...`. Success requires 0 findings across all 8 evaluable
+   entries after rebuild (0/8, not 0/7), `after` and `idempotent` both at
+   `line_a_count == 0`, `line_b_count == 0`, and `success: true` in
+   `diff.json` / `manifest.json`.
+
+The second apply must be a no-op; both post-apply passes must remain clean.
+An optional rollback drill restores `snapshots/pre/` (or `-IncludeRebuild`
+for `snapshots/pre-rebuild/`) and re-verifies the before state.
