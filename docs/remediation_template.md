@@ -6,6 +6,41 @@ there is no `--apply` flag and no WinRM/SSH/impacket remote transport. The
 operator runs the generated PowerShell locally on `fs01` and then re-runs the
 normal enumerate → perms → verify pipeline to prove the result.
 
+## 0. Operator checklist (follow in order)
+
+- [ ] **STEP 0 — Confirm fs01 is reachable.** From the operator workstation
+      confirm `10.10.20.20:445` (and `:389`) is reachable and record the time.
+      If the lab is in a partial state from an earlier failed apply, run
+      `.\remediation-rollback.ps1` locally on `fs01` first. The script prints
+      `[verify] icacls C:\Shares\Finance` plus
+      `[ok] verified Authenticated Users (S-1-5-11) ACE restored on
+      C:\Shares\Finance`; confirm that same line manually with `icacls
+      C:\Shares\Finance` before continuing.
+- [ ] **STEP 1 — RUN `remediate-mc06-rebuild.ps1` on fs01.** This restores the
+      documented B.2 misconfiguration (`GG_Sales_Staff` inside
+      `DL_HR_Managers`, plus the `DL_HR_Managers` ACE on `HR_Shared`) and
+      creates MC-06 as the 8th finding. Do not skip this step.
+- [ ] **STEP 2 — Before-pass.** Run a fresh discover → enumerate → perms →
+      verify pass into a new run directory (`runs/<p7>-before/`; run `eval` and
+      `report` on that run if you want the human-readable finding list). It must
+      report **8 findings** (the 7 original findings plus MC-06).
+- [ ] **STEP 3 — Apply `remediation.ps1` on fs01.** All 8 entries should log
+      `[ok]` or `[skip]`; a failure is logged `[error]` and the script still
+      attempts the remaining findings, then throws an aggregate error at the
+      end unless `-ContinueOnError` is supplied.
+- [ ] **STEP 4 — After-pass.** Run a fresh pipeline pass (plus `eval`/`report`
+      if desired) into `runs/<p7>-after/`. It must report **0 findings across
+      all 8 evaluable entries**.
+- [ ] **STEP 5 — Re-apply `remediation.ps1` on fs01.** This is the idempotency
+      check: every operation must log `[skip]` and the script must finish clean.
+- [ ] **STEP 6 — Idempotent-pass.** Run a fresh pipeline pass (plus
+      `eval`/`report` if desired) into `runs/<p7>-idempotent/`. It must still
+      report **0 findings**.
+- [ ] **STEP 7 — Diff.** Run `python main.py remediate diff --before-run
+      runs/<p7>-before --after-run runs/<p7>-after --idempotent-run
+      runs/<p7>-idempotent`. Expect `before = 8`, `after = 0`,
+      `idempotent = 0`, `success: true`.
+
 ## 1. Command
 
 ```bash
@@ -32,7 +67,7 @@ invoke the Phase 5 `eval` command.
 | File | Role |
 |---|---|
 | `remediation.ps1` | Executable apply script for `fs01` (PowerShell 5.1+, RSAT ActiveDirectory). Snapshots first, is idempotent, verifies its own final state |
-| `remediation.sh` | **Advisory template only** — labelled `ADVISORY TEMPLATE ONLY — no confirmed lnx01 finding exists (A48 deferred)`; never auto-applied to `lnx01`/`mfp01` |
+| `remediation.sh` | **Advisory template only** — labelled `template only, no confirmed lnx01 finding exists (A48 deferred)`; never auto-applied to `lnx01`/`mfp01` |
 | `remediation.json` | Deterministic plan: target, source report, per-finding commands, `not_generated` entries, counts, script SHA256 hashes, snapshot/rollback references |
 | `remediation-rollback.ps1` | Restores pre-change state from `snapshots/pre/`; `-IncludeRebuild` restores `snapshots/pre-rebuild/` |
 | `remediation-rollback.sh` | Advisory rollback template for the deferred Linux side (no changes applied) |
@@ -55,7 +90,13 @@ evidence gaps (A39/A48).
   file.
 * `-WhatIf` previews changes. `-SkipVerify` skips the script's own post-apply
   state check (the authoritative proof remains the before/after SORP verify
-  runs).
+  runs). `-ContinueOnError` attempts every finding and suppresses the final
+  aggregate throw for operator retry after a partial failure.
+* `icacls /remove:g` always uses the numeric `*SID` form whenever a SID is
+  known (including the orphan SID and `GG_Sales_EMEA`); the SID is resolved
+  from the source run's `enumeration/identities.json` and ACL artifacts rather
+  than hardcoded. Before each removal the script checks the ACE via `Get-Acl`
+  and prints `[skip]` if it is already absent.
 
 ## 4. Confirmed findings → recipes
 
@@ -130,12 +171,17 @@ rebuild is a pre-step, not the remediation target itself.
   `GG_Sales_Staff`, `GG_IT_Admins`;
 * a `snapshot.json` marker.
 
-`remediation-rollback.ps1` restores NTFS ACLs with `icacls /restore` (falling
-back to `Set-Acl` from the Clixml snapshot), restores share ACLs by revoking
-current entries and re-granting from the CSV, and reconciles AD memberships
-against the CSV. `-IncludeRebuild` switches the snapshot directory to
-`snapshots/pre-rebuild/` so the original pre-rebuild group direction and HR
-ACL can be restored. Rollback refuses to run if no `snapshot.json` exists.
+`remediation-rollback.ps1` restores NTFS ACLs from both the `icacls /save`
+file (recursive `/restore`, best effort) and the exact `Get-Acl | Export-Clixml`
+snapshot via `Set-Acl` (authoritative for the resource root), restores share
+ACLs by revoking current entries and re-granting from the CSV, and reconciles
+AD memberships against the CSV. After the pre-remediation restore it prints
+`icacls C:\Shares\Finance` and verifies that the `Authenticated Users`
+(`S-1-5-11`) ACE is present (`[ok] verified ...`), which is the expected state
+when rolling back the partial first apply from the bug report.
+`-IncludeRebuild` switches the snapshot directory to `snapshots/pre-rebuild/`
+so the original pre-rebuild group direction and HR ACL can be restored.
+Rollback refuses to run if no `snapshot.json` exists.
 
 ## 7. Apply and idempotency procedure (A87 / R3–R5)
 

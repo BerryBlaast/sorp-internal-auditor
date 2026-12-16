@@ -261,7 +261,15 @@ def test_rollback_restores_from_snapshots_not_intent(tmp_path: Path) -> None:
     assert "snapshots\\pre" in text
     assert "snapshots\\pre-rebuild" in text
     assert "icacls $Path /restore $aclFile /c" in text
+    assert "Set-Acl -LiteralPath $Path -AclObject $acl" in text
     assert "Import-Clixml" in text
+    assert "Test-SorpNtfsContainsSid" in text
+    assert "verified Authenticated Users (S-1-5-11) ACE restored on C:\\Shares\\Finance" in text
+    assert "& icacls 'C:\\Shares\\Finance'" in text
+    assert "Restore-SorpNtfsSnapshot -Path 'C:\\Shares\\Finance' -Slug 'finance_shared'" in text
+    assert text.index("Restore-SorpNtfsSnapshot -Path 'C:\\Shares\\Finance'") < text.index(
+        "verified Authenticated Users (S-1-5-11) ACE restored"
+    )
     assert "Import-Csv" in text
     assert "Add-ADGroupMember" in text
     assert "Remove-ADGroupMember" in text
@@ -362,4 +370,96 @@ def test_real_phase6_report_generates_seven_findings(tmp_path: Path) -> None:
     assert manifest["counts"]["confirmed_findings"] == 7
     plan = json.loads((out / "remediation.json").read_text(encoding="utf-8"))
     assert plan["source"]["run_id"] == "20261213T045429047861Z"
-    assert any("GG_Sales_EMEA" in c for f in plan["findings"] for c in f["commands"])
+    assert any(
+        "S-1-5-21-1664528473-1905383713-4079965525-1106" in c
+        for f in plan["findings"]
+        for c in f["commands"]
+    )
+
+
+def test_remove_ace_uses_sid_prefix(tmp_path: Path) -> None:
+    out, _ = _generate(tmp_path)
+    plan = json.loads((out / "remediation.json").read_text(encoding="utf-8"))
+    by_mc = {f["mc"]: f for f in plan["findings"]}
+    orphan = "*S-1-5-21-1664528473-1905383713-4079965525-1116"
+    assert any(orphan in c and "/remove:g" in c for c in by_mc["MC-04"]["commands"])
+    assert any("*S-1-5-11" in c and "/remove:g" in c for c in by_mc["MC-02"]["commands"])
+    assert any("*S-1-1-0" in c and "/remove:g" in c for c in by_mc["MC-05"]["commands"])
+    script = (out / "remediation.ps1").read_text(encoding="utf-8")
+    assert '$target = if ($Sid) { "*$Sid" } else { $Identity }' in script
+    assert "icacls $Path /remove:g $target" in script
+
+
+@pytest.mark.skipif(not REAL_REPORT.exists(), reason="real Phase 6 report artifact absent")
+def test_mc03_sid_matches_identities_artifact(tmp_path: Path) -> None:
+    out = tmp_path / "real" / "remediate"
+    generate_remediation(
+        report_path=REAL_REPORT,
+        policy_path=POLICY_PATH,
+        out_dir=out,
+    )
+    identities = json.loads(
+        (
+            REAL_REPORT.parent.parent / "enumeration" / "identities.json"
+        ).read_text(encoding="utf-8")
+    )
+    group = next(g for g in identities["groups"] if g.get("name") == "GG_Sales_EMEA")
+    expected_sid = group["sid"]
+    assert expected_sid == "S-1-5-21-1664528473-1905383713-4079965525-1106"
+    plan = json.loads((out / "remediation.json").read_text(encoding="utf-8"))
+    by_mc = {f["mc"]: f for f in plan["findings"]}
+    mc03 = " ".join(by_mc["MC-03"]["commands"])
+    assert f"*{expected_sid}" in mc03
+    assert "4679965525" not in mc03
+    script = (out / "remediation.ps1").read_text(encoding="utf-8")
+    lines = script.splitlines()
+    assert any(
+        line.startswith("Invoke-SorpOperation -Finding 'MC-03' -Action { Remove-SorpNtfsAce")
+        for line in lines
+    )
+    assert any(
+        line.startswith("Invoke-SorpOperation -Finding 'MC-03' -Action { Protect-SorpNtfsPath")
+        for line in lines
+    )
+    assert not any(
+        line.startswith("Write-Host") and "Remove-SorpNtfsAce" in line for line in lines
+    )
+
+
+def test_script_idempotent_skips_absent_aces(tmp_path: Path) -> None:
+    out, _ = _generate(tmp_path)
+    script = (out / "remediation.ps1").read_text(encoding="utf-8")
+    assert "function Test-SorpNtfsAce" in script
+    assert "function Remove-SorpNtfsAce" in script
+    remove_body = script.split("function Remove-SorpNtfsAce", 1)[1].split(
+        "function Grant-SorpNtfsAce", 1
+    )[0]
+    assert "Test-SorpNtfsAce -Path $Path -Identity $Identity -Sid $Sid" in remove_body
+    assert remove_body.index("Test-SorpNtfsAce") < remove_body.index("icacls $Path /remove:g")
+    assert "[skip] ACE $Label not present on $Path" in remove_body
+    assert "Translate([System.Security.Principal.SecurityIdentifier])" in script
+    assert "Remove-SorpNtfsAce" in script
+
+
+def test_script_continues_after_one_finding_fails(tmp_path: Path) -> None:
+    out, _ = _generate(tmp_path)
+    script = (out / "remediation.ps1").read_text(encoding="utf-8")
+    assert "function Invoke-SorpOperation" in script
+    assert "$script:SorpFailures = New-Object System.Collections.Generic.List[string]" in script
+    assert "[switch]$ContinueOnError" in script
+    assert "if ($ContinueOnError)" in script
+    lines = script.splitlines()
+    mc04_index = next(
+        i for i, line in enumerate(lines)
+        if line.startswith("Invoke-SorpOperation -Finding 'MC-04'")
+    )
+    mc05_index = next(
+        i for i, line in enumerate(lines)
+        if line.startswith("Invoke-SorpOperation -Finding 'MC-05'")
+    )
+    assert mc05_index > mc04_index
+    # Every operation is wrapped, so one exception cannot stop later findings.
+    for mc in ("MC-01", "MC-02", "MC-03", "MC-04", "MC-05", "MC-09", "MC-16", "MC-06"):
+        assert f"Invoke-SorpOperation -Finding '{mc}'" in script, mc
+    assert "throw \"Remediation completed with $($script:SorpFailures.Count) failure(s)" in script
+    assert "ContinueOnError" in script and "-ContinueOnError" in script

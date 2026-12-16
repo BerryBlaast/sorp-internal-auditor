@@ -170,6 +170,67 @@ def _lab_constants(policy: Mapping[str, Any]) -> dict[str, Any]:
     return dict(policy.get("lab_constants") or {})
 
 
+def _artifact_sid_index(report_path: str | Path | None) -> dict[str, str]:
+    """Resolve principal names to real SIDs from the source run artifacts.
+
+    The report carries no SIDs, and hardcoding them drifted once already
+    (GG_Sales_EMEA ``...-4679965525-1106`` vs the real ``...-4079965525-1106``).
+    Prefer the enumeration evidence next to ``report.json`` and fall back to
+    the policy constants only where the policy itself is the source of truth.
+    """
+    if report_path is None:
+        return {}
+    run_dir = Path(report_path).resolve().parent.parent
+    names: dict[str, str] = {}
+
+    def remember(name: Any, sid: Any) -> None:
+        key = str(name or "").strip()
+        value = str(sid or "").strip()
+        if key and value and key not in names:
+            names[key] = value
+
+    identities = run_dir / "enumeration" / "identities.json"
+    if identities.exists():
+        try:
+            payload = json.loads(identities.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001 - evidence is best-effort here
+            payload = {}
+        for record in payload.get("groups") or []:
+            if isinstance(record, Mapping):
+                remember(record.get("name") or record.get("id"), record.get("sid"))
+        for record in payload.get("subjects") or []:
+            if isinstance(record, Mapping):
+                remember(record.get("name") or record.get("id"), record.get("sid"))
+
+    for filename, container in (
+        ("ntfs_acl.json", "entries"),
+        ("smb_shares.json", "hosts"),
+    ):
+        path = run_dir / "enumeration" / filename
+        if not path.exists():
+            continue
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            continue
+        records = payload.get(container) or []
+        if filename == "smb_shares.json":
+            expanded: list[Mapping[str, Any]] = []
+            for host in records:
+                if isinstance(host, Mapping):
+                    expanded.extend(
+                        item for item in host.get("shares") or [] if isinstance(item, Mapping)
+                    )
+            records = expanded
+        for record in records:
+            if not isinstance(record, Mapping):
+                continue
+            for ace in record.get("ntfs_aces") or record.get("aces") or []:
+                if isinstance(ace, Mapping):
+                    remember(ace.get("name") or ace.get("principal_name"), ace.get("sid"))
+    return names
+
+
 # ---------------------------------------------------------------------------
 # Operation model
 # ---------------------------------------------------------------------------
@@ -193,7 +254,7 @@ def _command_text(op: Mapping[str, Any]) -> str:
             f"-AccessRight {_ps_quote(op['access_right'])} -Force"
         )
     if kind == "ntfs_remove":
-        target = op.get("identity") or f"*{op['sid']}"
+        target = f"*{op['sid']}" if op.get("sid") else str(op.get("identity") or "")
         return f"icacls {_ps_quote(op['path'])} /remove:g {_ps_quote(target)}"
     if kind == "ntfs_grant":
         return (
@@ -267,16 +328,24 @@ def _ops_to_commands(ops: Iterable[Mapping[str, Any]]) -> list[str]:
 
 
 def _build_recipes(
-    policy: Mapping[str, Any], report: Mapping[str, Any]
+    policy: Mapping[str, Any],
+    report: Mapping[str, Any],
+    artifact_sids: Mapping[str, str] | None = None,
 ) -> dict[str, dict[str, Any]]:
     resources = _resource_index(policy)
     subjects = _subject_index(policy)
     constants = _lab_constants(policy)
+    artifact_sids = artifact_sids or {}
     orphan_sid = str(
         constants.get("orphan_sid")
         or "S-1-5-21-1664528473-1905383713-4079965525-1116"
     )
+    everyone_sid = str(constants.get("everyone_sid") or "S-1-1-0")
+    authenticated_sid = str(constants.get("authenticated_users_sid") or "S-1-5-11")
     domain_prefix = "CORP"
+
+    def artifact_sid(name: str) -> str:
+        return str(artifact_sids.get(name) or "")
 
     def account(subject_id: str) -> str:
         subject = subjects.get(subject_id) or {}
@@ -334,7 +403,7 @@ def _build_recipes(
                     "ntfs_remove",
                     path=finance["path"],
                     identity="",
-                    sid="S-1-5-11",
+                    sid=authenticated_sid,
                     label="Authenticated Users",
                 ),
             ],
@@ -349,7 +418,7 @@ def _build_recipes(
                     "ntfs_remove",
                     path=q4["path"],
                     identity=f"{domain_prefix}\\GG_Sales_EMEA",
-                    sid="S-1-5-21-1664528473-1905383713-4079965525-1106",
+                    sid=artifact_sid("GG_Sales_EMEA"),
                     label="GG_Sales_EMEA",
                 ),
                 _op("ntfs_protect", path=q4["path"]),
@@ -423,7 +492,7 @@ def _build_recipes(
                     "ntfs_remove",
                     path=public["path"],
                     identity="Everyone",
-                    sid="S-1-1-0",
+                    sid=everyone_sid,
                     label="Everyone",
                 ),
                 _op(
@@ -682,8 +751,6 @@ function Test-SorpNtfsAce {
     $short = Get-SorpShortName $Identity
     foreach ($rule in $acl.Access) {
         if ($rule.IsInherited) { continue }
-        $ruleName = Get-SorpShortName $rule.IdentityReference.Value
-        if ($short -and ($ruleName -ieq $short)) { return $true }
         if ($Sid) {
             try {
                 $ruleSid = $rule.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value
@@ -691,7 +758,10 @@ function Test-SorpNtfsAce {
             } catch {
                 if ($rule.IdentityReference.Value -ieq $Sid) { return $true }
             }
+            continue
         }
+        $ruleName = Get-SorpShortName $rule.IdentityReference.Value
+        if ($short -and ($ruleName -ieq $short)) { return $true }
     }
     return $false
 }
@@ -708,14 +778,17 @@ function Remove-SorpNtfsAce {
         throw "NTFS path not found: $Path"
     }
     if (-not (Test-SorpNtfsAce -Path $Path -Identity $Identity -Sid $Sid)) {
-        Write-Host "[skip] ACE already absent: $Label on $Path"
+        Write-Host "[skip] ACE $Label not present on $Path"
         return
     }
-    $target = if ($Identity) { $Identity } else { "*$Sid" }
+    $target = if ($Sid) { "*$Sid" } else { $Identity }
+    if (-not $target) {
+        throw "No identity or SID supplied for ACE removal on $Path"
+    }
     if ($PSCmdlet.ShouldProcess("$Path", "Remove ACE $Label")) {
         & icacls $Path /remove:g $target | Out-Null
         if ($LASTEXITCODE -ne 0) {
-            throw "icacls /remove:g failed for $Label on $Path (exit $LASTEXITCODE)"
+            throw "icacls /remove:g $target failed for $Label on $Path (exit $LASTEXITCODE)"
         }
         Write-Host "[ok] removed ACE $Label from $Path"
     }
@@ -895,6 +968,22 @@ function Save-SorpGroupSnapshot {
         Select-Object SamAccountName, Name, ObjectGUID |
         Export-Csv -Path $csvFile -NoTypeInformation -Encoding UTF8
 }
+
+$script:SorpFailures = New-Object System.Collections.Generic.List[string]
+
+function Invoke-SorpOperation {
+    param(
+        [string]$Finding,
+        [scriptblock]$Action
+    )
+    try {
+        & $Action
+    } catch {
+        $message = "$Finding failed: $($_.Exception.Message)"
+        Write-Host "[error] $message"
+        $script:SorpFailures.Add($message) | Out-Null
+    }
+}
 '''
 
 PS_SNAPSHOT_CAPTURE = r'''
@@ -971,21 +1060,42 @@ function Restore-SorpNtfsSnapshot {
     )
     $aclFile = Join-Path $SnapshotsDir "ntfs-$Slug.acl"
     $xmlFile = Join-Path $SnapshotsDir "ntfs-$Slug.acl.xml"
+    $restored = $false
     if (Test-Path -LiteralPath $aclFile) {
         & icacls $Path /restore $aclFile /c | Out-Null
         if ($LASTEXITCODE -eq 0) {
-            Write-Host "[ok] restored NTFS ACL from $aclFile"
-            return
+            Write-Host "[ok] restored recursive NTFS ACL from $aclFile"
+            $restored = $true
+        } else {
+            Write-Warning "icacls /restore failed for $Path (exit $LASTEXITCODE); using Set-Acl XML snapshot"
         }
-        Write-Warning "icacls /restore failed for $Path; falling back to Set-Acl XML snapshot"
     }
     if (Test-Path -LiteralPath $xmlFile) {
         $acl = Import-Clixml -Path $xmlFile
         Set-Acl -LiteralPath $Path -AclObject $acl
         Write-Host "[ok] restored NTFS ACL from $xmlFile"
-        return
+        $restored = $true
     }
-    throw "No NTFS snapshot found for $Path in $SnapshotsDir"
+    if (-not $restored) {
+        throw "No NTFS snapshot found for $Path in $SnapshotsDir"
+    }
+}
+
+function Test-SorpNtfsContainsSid {
+    param(
+        [string]$Path,
+        [string]$Sid
+    )
+    $acl = Get-Acl -LiteralPath $Path
+    foreach ($rule in $acl.Access) {
+        try {
+            $ruleSid = $rule.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value
+        } catch {
+            $ruleSid = $rule.IdentityReference.Value
+        }
+        if ($ruleSid -ieq $Sid) { return $true }
+    }
+    return $false
 }
 
 function Restore-SorpShareSnapshot {
@@ -1098,9 +1208,13 @@ def _render_remediation_ps1(
     lines.append("  prompted with Read-Host -AsSecureString; no secret is embedded.")
     lines.append(".PARAMETER WhatIf")
     lines.append("  Preview changes without writing them.")
+    lines.append(".PARAMETER ContinueOnError")
+    lines.append("  Attempt every finding even if one fails, and do not throw an")
+    lines.append("  aggregate error at the end (for operator retry after partial failure).")
     lines.append(".EXAMPLE")
     lines.append("  .\\remediation.ps1 -WhatIf")
     lines.append("  .\\remediation.ps1")
+    lines.append("  .\\remediation.ps1 -ContinueOnError")
     lines.append("#>")
     lines.append("[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Medium')]")
     lines.append("param(")
@@ -1113,7 +1227,8 @@ def _render_remediation_ps1(
     )
     lines.append("    [switch]$SkipSnapshot,")
     lines.append("    [switch]$ForceSnapshot,")
-    lines.append("    [switch]$SkipVerify")
+    lines.append("    [switch]$SkipVerify,")
+    lines.append("    [switch]$ContinueOnError")
     lines.append(")")
     lines.append("")
     lines.append(PS_COMMON_HELPERS.strip())
@@ -1128,9 +1243,15 @@ def _render_remediation_ps1(
     if pre_step.get("pre_step_note"):
         lines.append("# " + str(pre_step["pre_step_note"]))
     lines.append("Write-Host '[preflight] checking MC-06 rebuild pre-step state'")
-    lines.append("$mc06Nested = Test-SorpGroupMember -Group 'DL_HR_Managers' -Member 'GG_Sales_Staff'")
-    lines.append("if (-not $mc06Nested) {")
-    lines.append("    Write-Warning 'MC-06 rebuild pre-step not detected (GG_Sales_Staff not in DL_HR_Managers); run remediate-mc06-rebuild.ps1 before the before-pass if MC-06 is in scope.'")
+    lines.append("try {")
+    lines.append("    $mc06Nested = Test-SorpGroupMember -Group 'DL_HR_Managers' -Member 'GG_Sales_Staff'")
+    lines.append("    if (-not $mc06Nested) {")
+    lines.append("        Write-Warning 'MC-06 rebuild pre-step not detected (GG_Sales_Staff not in DL_HR_Managers); run remediate-mc06-rebuild.ps1 before the before-pass if MC-06 is in scope.'")
+    lines.append("    }")
+    lines.append("} catch {")
+    lines.append("    $preflightMessage = \"preflight MC-06 check failed: $($_.Exception.Message)\"")
+    lines.append("    Write-Host \"[error] $preflightMessage\"")
+    lines.append("    $script:SorpFailures.Add($preflightMessage) | Out-Null")
     lines.append("}")
     lines.append("")
     lines.append("# ---- Pre-change snapshots (rollback source) -------------------------------")
@@ -1148,26 +1269,51 @@ def _render_remediation_ps1(
         if finding.get("note"):
             lines.append(f"# Note: {finding['note']}")
         for op in finding["operations"]:
-            lines.append(_script_call(op))
+            lines.append(
+                "Invoke-SorpOperation -Finding "
+                + _ps_quote(mc)
+                + " -Action { "
+                + _script_call(op)
+                + " }"
+            )
     lines.append("")
     lines.append("Write-Host '=== MC-06: post-rebuild remediation ==='")
     post = pre_step["post_rebuild_remediation"]
     if post.get("note"):
         lines.append(f"# Note: {post['note']}")
     for op in post["operations"]:
-        lines.append(_script_call(op))
+        lines.append(
+            "Invoke-SorpOperation -Finding 'MC-06' -Action { "
+            + _script_call(op)
+            + " }"
+        )
     lines.append("")
     lines.append("# ---- Post-apply state check ----------------------------------------------")
-    lines.append("if (-not $SkipVerify) {")
     lines.append(PS_VERIFY_BLOCK.strip())
-    lines.append("if (-not (Test-SorpRemediationState)) {")
-    lines.append("    throw 'Post-apply verification found residual remediation items.'")
-    lines.append("}")
+    lines.append("if (-not $SkipVerify) {")
+    lines.append("    try {")
+    lines.append("        if (-not (Test-SorpRemediationState)) {")
+    lines.append("            $script:SorpFailures.Add('Post-apply verification found residual remediation items.') | Out-Null")
+    lines.append("        }")
+    lines.append("    } catch {")
+    lines.append("        $verifyMessage = \"post-apply verification failed: $($_.Exception.Message)\"")
+    lines.append("        Write-Host \"[error] $verifyMessage\"")
+    lines.append("        $script:SorpFailures.Add($verifyMessage) | Out-Null")
+    lines.append("    }")
     lines.append("} else {")
     lines.append("    Write-Host '[skip] post-apply check disabled by -SkipVerify'")
     lines.append("}")
     lines.append("")
-    lines.append("Write-Host '[done] remediation apply complete (idempotent).'")
+    lines.append("if ($script:SorpFailures.Count -gt 0) {")
+    lines.append("    $failureSummary = $script:SorpFailures -join '; '")
+    lines.append("    if ($ContinueOnError) {")
+    lines.append("        Write-Warning \"[warn] $($script:SorpFailures.Count) remediation operation(s) failed; -ContinueOnError set, not throwing. Review failures and re-run.\"")
+    lines.append("    } else {")
+    lines.append("        throw \"Remediation completed with $($script:SorpFailures.Count) failure(s): $failureSummary\"")
+    lines.append("    }")
+    lines.append("} else {")
+    lines.append("    Write-Host '[done] remediation apply complete (idempotent).'")
+    lines.append("}")
     lines.append("")
     return "\n".join(lines)
 
@@ -1247,6 +1393,13 @@ def _render_rollback_ps1(
     lines.append("    Restore-SorpGroupSnapshot -Group 'DL_HR_Managers'")
     lines.append("    Restore-SorpGroupSnapshot -Group 'GG_Sales_Staff'")
     lines.append("    Restore-SorpGroupSnapshot -Group 'GG_IT_Admins'")
+    lines.append("    Write-Host '[verify] icacls C:\\Shares\\Finance'")
+    lines.append("    & icacls 'C:\\Shares\\Finance'")
+    lines.append("    if (Test-SorpNtfsContainsSid -Path 'C:\\Shares\\Finance' -Sid 'S-1-5-11') {")
+    lines.append("        Write-Host '[ok] verified Authenticated Users (S-1-5-11) ACE restored on C:\\Shares\\Finance'")
+    lines.append("    } else {")
+    lines.append("        Write-Warning 'Authenticated Users (S-1-5-11) ACE not found on C:\\Shares\\Finance after rollback; inspect icacls output'")
+    lines.append("    }")
     lines.append("}")
     lines.append("if ($IncludeRebuild) {")
     lines.append("    $SnapshotsDir = $RebuildDir")
@@ -1435,9 +1588,11 @@ def build_plan(
     report: Mapping[str, Any],
     policy: Mapping[str, Any],
     source_report: str = "",
+    artifact_sids: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Build the deterministic remediation plan (no files written)."""
-    recipes = _build_recipes(policy, report)
+    artifact_sids = dict(artifact_sids or {})
+    recipes = _build_recipes(policy, report, artifact_sids)
     findings = _confirmed_findings(report, policy, recipes)
     pre_step = _mc06_pre_step(policy, recipes)
     not_generated = _not_generated_entries()
@@ -1454,6 +1609,7 @@ def build_plan(
             "phase6_remediation_label": str(
                 (report.get("remediation_policy") or {}).get("label") or ""
             ),
+            "artifact_sids": dict(sorted(artifact_sids.items())),
         },
         "target": {
             "host_id": "fs01",
@@ -1527,7 +1683,8 @@ def generate_remediation(
 
     source_report = str(report_path) if report_path is not None else ""
     run_id = str(report.get("run_id") or "")
-    recipes = _build_recipes(policy, report)
+    artifact_sids = _artifact_sid_index(report_path)
+    recipes = _build_recipes(policy, report, artifact_sids)
     findings = _confirmed_findings(report, policy, recipes)
     pre_step = _mc06_pre_step(policy, recipes)
     pre_step["pre_step_note"] = (
@@ -1595,6 +1752,7 @@ def generate_remediation(
         report=report,
         policy=policy,
         source_report=source_report,
+        artifact_sids=artifact_sids,
     )
     plan["scripts"] = {
         name: {"path": name, "sha256": _sha256(text)}
