@@ -1,0 +1,365 @@
+"""Phase 7 remediation generator tests (offline, synthetic report)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+import main as cli
+from sorp.remediate import (
+    ADVISORY_BASH_LABEL,
+    DEFERRED_REASON,
+    EVIDENCE_GAP_REASON,
+    EVALUABLE_AFTER_REBUILD,
+    MC06_REBUILD_COMMANDS,
+    REBUILD_SCRIPT_NAME,
+    build_plan,
+    generate_remediation,
+    load_policy,
+)
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+POLICY_PATH = REPO_ROOT / "config" / "policy.yaml"
+REAL_REPORT = REPO_ROOT / "runs" / "20261213T045429047861Z" / "report" / "report.json"
+
+
+def _synthetic_report() -> dict:
+    return {
+        "schema_version": "1.0",
+        "phase": "6",
+        "lab_id": "SORP-LAB-2026",
+        "run_id": "20261213T045429047861Z",
+        "generated_at": "2026-12-13T18:44:41Z",
+        "remediation_policy": {
+            "label": (
+                "Phase 6 guidance — descriptive intent (executable remediation "
+                "commands are Phase 7, A77)"
+            )
+        },
+        "findings": [
+            {
+                "mc": "MC-02",
+                "kind": "latent",
+                "resource": "fs01.finance_shared",
+                "host": "fs01",
+                "sub_findings": [{"id": "MC-02-latent"}],
+                "subjects": [],
+                "severity": {"band": "Critical"},
+                "access_cause": "",
+                "remediation": {"text": "Remove Authenticated Users Modify from Finance NTFS."},
+            },
+            {
+                "mc": "MC-03",
+                "kind": "access",
+                "resource": "fs01.sales_q4",
+                "host": "fs01",
+                "sub_findings": [{"id": "MC-03-access"}],
+                "subjects": ["sales.user"],
+                "severity": {"band": "High"},
+                "access_cause": "catalogued",
+                "remediation": {"text": "Remove GG_Sales_EMEA from Q4."},
+            },
+            {
+                "mc": "MC-04",
+                "kind": "access",
+                "resource": "fs01.it_admin",
+                "host": "fs01",
+                "sub_findings": [
+                    {"id": "MC-04-access"},
+                    {"id": "MC-04-latent"},
+                ],
+                "subjects": ["consultant"],
+                "severity": {"band": "Medium"},
+                "access_cause": "identity",
+                "remediation": {"text": "Remove orphan SID and consultant membership."},
+            },
+            {
+                "mc": "MC-01",
+                "kind": "latent",
+                "resource": "fs01.hr_shared",
+                "host": "fs01",
+                "sub_findings": [{"id": "MC-01-latent"}],
+                "subjects": [],
+                "severity": {"band": "Medium"},
+                "access_cause": "",
+                "remediation": {"text": "Remove Everyone/AU share over-grant on HR_Shared."},
+            },
+            {
+                "mc": "MC-16",
+                "kind": "access",
+                "resource": "fs01.it_admin",
+                "host": "fs01",
+                "sub_findings": [{"id": "MC-16-access"}],
+                "subjects": ["consultant", "hr.user"],
+                "severity": {"band": "Medium"},
+                "access_cause": "catalogued",
+                "remediation": {"text": "Remove AU Read from IT_Admin share."},
+            },
+            {
+                "mc": "MC-09",
+                "kind": "access",
+                "resource": "fs01.sales_shared",
+                "host": "fs01",
+                "sub_findings": [{"id": "MC-09-access"}],
+                "subjects": ["hr.user"],
+                "severity": {"band": "Medium"},
+                "access_cause": "identity",
+                "remediation": {"text": "Remove AU Change from Sales_Shared share."},
+            },
+            {
+                "mc": "MC-05",
+                "kind": "access",
+                "resource": "fs01.public",
+                "host": "fs01",
+                "sub_findings": [{"id": "MC-05-access"}],
+                "subjects": ["consultant", "fin.user", "hr.user", "sales.user"],
+                "severity": {"band": "Medium"},
+                "access_cause": "catalogued",
+                "remediation": {"text": "Restrict Public to read-only for staff."},
+            },
+        ],
+    }
+
+
+def _generate(tmp_path: Path) -> tuple[Path, dict]:
+    out = tmp_path / "remediate"
+    manifest = generate_remediation(
+        report=_synthetic_report(),
+        policy=load_policy(POLICY_PATH),
+        out_dir=out,
+    )
+    return out, manifest
+
+
+def test_bundle_contract_and_plan_counts(tmp_path: Path) -> None:
+    out, manifest = _generate(tmp_path)
+    for name in (
+        "remediation.ps1",
+        "remediation.sh",
+        "remediation.json",
+        "remediation-rollback.ps1",
+        "remediation-rollback.sh",
+        REBUILD_SCRIPT_NAME,
+    ):
+        assert (out / name).is_file(), name
+    assert (out / "snapshots" / "pre").is_dir()
+    assert (out / "snapshots" / "pre" / "snapshot-plan.json").is_file()
+    assert (out / "manifest.json").is_file()
+
+    plan = json.loads((out / "remediation.json").read_text(encoding="utf-8"))
+    assert plan["phase"] == "7"
+    assert plan["counts"]["confirmed_findings"] == 7
+    assert plan["counts"]["generated_mcs"] == sorted(EVALUABLE_AFTER_REBUILD)
+    assert plan["counts"]["generated_count"] == 8
+    assert plan["counts"]["not_generated"] == 10
+    assert plan["counts"]["total_catalog_entries"] == 18
+    assert plan["counts"]["evaluable_after_rebuild"] == 8
+    assert plan["counts"]["pre_step_mc"] == "MC-06"
+    assert [f["mc"] for f in plan["findings"]] == [
+        "MC-02",
+        "MC-03",
+        "MC-04",
+        "MC-01",
+        "MC-16",
+        "MC-09",
+        "MC-05",
+    ]
+    assert plan["target"]["apply_flag"] is False
+    assert plan["target"]["remote_execution"] is False
+    assert manifest["counts"]["expected_findings_after_remediation"] == 0
+
+
+def test_only_confirmed_findings_have_executable_recipes(tmp_path: Path) -> None:
+    out, _ = _generate(tmp_path)
+    plan = json.loads((out / "remediation.json").read_text(encoding="utf-8"))
+    by_mc = {f["mc"]: f for f in plan["findings"]}
+    assert set(by_mc) == {
+        "MC-01",
+        "MC-02",
+        "MC-03",
+        "MC-04",
+        "MC-05",
+        "MC-09",
+        "MC-16",
+    }
+    assert "MC-06" not in by_mc  # pre-step, not a confirmed pre-rebuild finding
+    assert "MC-06" in plan["pre_step"]["mc"]
+    assert any("/remove:g" in c and "S-1-5-11" in c for c in by_mc["MC-02"]["commands"])
+    assert any("/remove:g" in c and "GG_Sales_EMEA" in c for c in by_mc["MC-03"]["commands"])
+    mc04 = " ".join(by_mc["MC-04"]["commands"])
+    assert "S-1-5-21-1664528473-1905383713-4079965525-1116" in mc04
+    assert "GG_IT_Admins" in mc04 and "consultant" in mc04
+    mc05 = " ".join(by_mc["MC-05"]["commands"])
+    assert "Revoke-SmbShareAccess" in mc05
+    assert "Grant-SmbShareAccess" in mc05
+    assert "icacls" in mc05
+    mc01 = " ".join(by_mc["MC-01"]["commands"])
+    assert "Everyone" in mc01 and "Authenticated Users" in mc01
+    mc09 = " ".join(by_mc["MC-09"]["commands"])
+    assert "hr.user" in mc09
+
+
+def test_not_generated_reasons(tmp_path: Path) -> None:
+    out, _ = _generate(tmp_path)
+    plan = json.loads((out / "remediation.json").read_text(encoding="utf-8"))
+    not_generated = {row["mc"]: row for row in plan["not_generated"]}
+    for mc in ("MC-07", "MC-10", "MC-11", "MC-12", "MC-13", "MC-14", "MC-15", "MC-08"):
+        assert not_generated[mc]["status"] == "not_generated"
+        assert not_generated[mc]["reason"] == EVIDENCE_GAP_REASON
+    for mc in ("D-NFS-01", "D-NFS-02"):
+        assert not_generated[mc]["status"] == "not_generated"
+        assert not_generated[mc]["reason"] == DEFERRED_REASON
+
+
+def test_mc06_rebuild_pre_step_commands(tmp_path: Path) -> None:
+    out, _ = _generate(tmp_path)
+    plan = json.loads((out / "remediation.json").read_text(encoding="utf-8"))
+    pre = plan["pre_step"]
+    assert pre["rebuild_commands"] == list(MC06_REBUILD_COMMANDS)
+    script = (out / REBUILD_SCRIPT_NAME).read_text(encoding="utf-8")
+    for command in MC06_REBUILD_COMMANDS:
+        assert command in script
+    assert "Remove-ADGroupMember -Identity DL_HR_Managers -Members GG_Sales_Staff" in (
+        out / "remediation.ps1"
+    ).read_text(encoding="utf-8") or "Remove-SorpGroupMember -Group 'DL_HR_Managers' -Member 'GG_Sales_Staff'" in (
+        out / "remediation.ps1"
+    ).read_text(encoding="utf-8")
+
+
+def test_scripts_use_env_password_and_never_embed_one(tmp_path: Path) -> None:
+    out, _ = _generate(tmp_path)
+    for name in ("remediation.ps1", "remediation-rollback.ps1", REBUILD_SCRIPT_NAME):
+        text = (out / name).read_text(encoding="utf-8")
+        assert "$env:SORP_CRED_IT_ADMIN_PASSWORD" in text
+        assert "Read-Host -AsSecureString" in text
+        assert "ConvertTo-SecureString" in text
+        lower = text.lower()
+        assert "password=" not in lower
+        assert "p@ssw0rd" not in lower
+        assert "sorp_cred_it_admin_password=" not in lower
+
+
+def test_advisory_bash_is_labeled_and_never_executes_printer_changes(
+    tmp_path: Path,
+) -> None:
+    out, _ = _generate(tmp_path)
+    text = (out / "remediation.sh").read_text(encoding="utf-8")
+    assert ADVISORY_BASH_LABEL in text
+    assert "template only, no confirmed lnx01 finding exists (A48 deferred)" in text
+    assert "Printer ACL commands are intentionally NOT generated" in text
+    assert "Do NOT run it against lnx01 or mfp01" in text
+    rollback = (out / "remediation-rollback.sh").read_text(encoding="utf-8")
+    assert ADVISORY_BASH_LABEL in rollback
+    assert "No executable Linux remediation was generated" in rollback
+
+
+def test_rollback_restores_from_snapshots_not_intent(tmp_path: Path) -> None:
+    out, _ = _generate(tmp_path)
+    text = (out / "remediation-rollback.ps1").read_text(encoding="utf-8")
+    assert "snapshots\\pre" in text
+    assert "snapshots\\pre-rebuild" in text
+    assert "icacls $Path /restore $aclFile /c" in text
+    assert "Import-Clixml" in text
+    assert "Import-Csv" in text
+    assert "Add-ADGroupMember" in text
+    assert "Remove-ADGroupMember" in text
+    assert "snapshot.json" in text
+    assert "-IncludeRebuild" in text
+    assert "$PreDir" in text and "$RebuildDir" in text
+    assert "if ($havePre)" in text
+    assert "pre-rebuild snapshots" in text
+
+
+def test_snapshot_and_idempotency_helpers_in_apply_script(tmp_path: Path) -> None:
+    out, _ = _generate(tmp_path)
+    text = (out / "remediation.ps1").read_text(encoding="utf-8")
+    assert "Save-SorpNtfsSnapshot" in text
+    assert "Save-SorpShareSnapshot" in text
+    assert "Save-SorpGroupSnapshot" in text
+    assert "icacls $Path /save $aclFile /t /c" in text
+    assert "Get-SmbShareAccess" in text
+    assert "already absent" in text
+    assert "already present" in text
+    assert "Test-SorpRemediationState" in text
+    assert "-WhatIf" in text
+
+
+def test_generation_is_deterministic(tmp_path: Path) -> None:
+    out_a = tmp_path / "a" / "remediate"
+    out_b = tmp_path / "b" / "remediate"
+    policy = load_policy(POLICY_PATH)
+    generate_remediation(
+        report=_synthetic_report(), policy=policy, out_dir=out_a
+    )
+    generate_remediation(
+        report=_synthetic_report(), policy=policy, out_dir=out_b
+    )
+    names = (
+        "remediation.ps1",
+        "remediation.sh",
+        "remediation.json",
+        "remediation-rollback.ps1",
+        "remediation-rollback.sh",
+        REBUILD_SCRIPT_NAME,
+        "snapshots/pre/snapshot-plan.json",
+    )
+    for name in names:
+        assert (out_a / name).read_bytes() == (out_b / name).read_bytes(), name
+
+
+def test_serialized_plan_hashes_match_scripts(tmp_path: Path) -> None:
+    import hashlib
+
+    out, _ = _generate(tmp_path)
+    plan = json.loads((out / "remediation.json").read_text(encoding="utf-8"))
+    for name, info in plan["scripts"].items():
+        digest = hashlib.sha256((out / name).read_bytes()).hexdigest()
+        assert digest == info["sha256"], name
+
+
+def test_build_plan_does_not_write_files(tmp_path: Path) -> None:
+    plan = build_plan(
+        report=_synthetic_report(),
+        policy=load_policy(POLICY_PATH),
+        source_report="runs/example/report/report.json",
+    )
+    assert plan["source"]["report"] == "runs/example/report/report.json"
+    assert not list(tmp_path.iterdir())
+
+
+def test_cli_generates_scripts_and_rejects_apply(tmp_path: Path) -> None:
+    report_path = tmp_path / "report.json"
+    report_path.write_text(json.dumps(_synthetic_report()), encoding="utf-8")
+    out_dir = tmp_path / "p7" / "remediate"
+    rc = cli.main(
+        [
+            "remediate",
+            "--report",
+            str(report_path),
+            "--policy",
+            str(POLICY_PATH),
+            "--out-dir",
+            str(out_dir),
+        ]
+    )
+    assert rc == 0
+    assert (out_dir / "remediation.ps1").is_file()
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["remediate", "--apply"])
+    assert exc.value.code == 2
+
+
+@pytest.mark.skipif(not REAL_REPORT.exists(), reason="real Phase 6 report artifact absent")
+def test_real_phase6_report_generates_seven_findings(tmp_path: Path) -> None:
+    out = tmp_path / "real" / "remediate"
+    manifest = generate_remediation(
+        report_path=REAL_REPORT,
+        policy_path=POLICY_PATH,
+        out_dir=out,
+    )
+    assert manifest["counts"]["confirmed_findings"] == 7
+    plan = json.loads((out / "remediation.json").read_text(encoding="utf-8"))
+    assert plan["source"]["run_id"] == "20261213T045429047861Z"
+    assert any("GG_Sales_EMEA" in c for f in plan["findings"] for c in f["commands"])

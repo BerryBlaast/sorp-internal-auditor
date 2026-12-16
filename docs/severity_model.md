@@ -82,3 +82,38 @@ The report therefore:
 The report order follows band then descending `risk_score`:
 MC-02 (Critical), MC-03 (High), MC-04 (64), MC-01 (60), MC-16 (48),
 MC-09 (24), MC-05 (16).
+
+## 5.5 CVSS 3.1 score vs catalog severity band (A81)
+
+The report deliberately carries **two different severity views**, and they can
+diverge without either being wrong:
+
+* **Catalog band (authoritative heading).** Inherited from the Phase 0
+  catalog `Sev` column. The catalog rubric is **risk-adjusted**: it encodes
+  resource sensitivity × exposure × subject privilege for the planted fault
+  as designed, and drives sorting and the headline band on every card.
+* **CVSS 3.1 base score.** Computed from the **current observed effective
+  exposure** recorded in the run artifacts (`A78`): actual observed violating
+  operations for access findings, or the current masked ACE rights for latent
+  findings. It measures the technical severity of *what is exposed now*, not
+  the intended impact of the planted fault.
+
+The two measures therefore answer different questions and are not
+reconciled. For example, a masked latent ACE can score low on CVSS 3.1
+(`AC:H`, confidentiality-only) while sitting in a critical-sensitivity
+catalog row, and an out-of-policy write access finding on a medium-sensitivity
+row can score 8.1 because the current exposure is full confidentiality and
+integrity loss.
+
+| MC | Catalog band | CVSS 3.1 | Kind | Why they diverge |
+|---|---|---:|---|---|
+| MC-02 | Critical | 3.1 | latent | Masked ACE in a critical resource: catalog risk-adjusts sensitivity; CVSS sees only masked `AC:H/C:L` exposure |
+| MC-01 | Medium | 3.1 | latent | Masked share over-grant: catalog rates the reachable principal pool; CVSS sees masked `AC:H/C:L` exposure |
+| MC-04 | Medium | 8.1 | access | Live write/delete exposure observed for `consultant` via identity drift dominates technical CVSS |
+| MC-09 | Medium | 8.1 | access | Live write/delete exposure for `hr.user` from share over-grant + identity drift |
+| MC-05 | Medium | 8.1 | access | Live write/delete on a low-sensitivity public share is still high technical impact |
+
+This clarification is documentation-only (A81): it changes no report
+behavior, no executable code under `sorp/report/`, and no catalog band. The
+methodology section of the HTML summary carries the same short callout, and
+`docs/report_template.md` §4 cross-references this section.

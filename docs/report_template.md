@@ -111,6 +111,11 @@ Vectors are derived from **actual recorded effective exposure** (`observations`
   MC-16 catalogued read exposure `C:H/I:N/A:N` = 6.5; MC-01/02 latent = 3.1.
 * Justifications name the actual effective ops and observation ids/paths, and
   state identity contamination where present (`MC-04`, `MC-09`, `MC-16`).
+* **Divergence from the catalog band is expected.** The catalog band is the
+  risk-adjusted Phase 0 rubric; CVSS 3.1 scores the current observed exposure.
+  The report keeps both views without reconciling them; see
+  `docs/severity_model.md` §5.5 and the A81 methodology callout in
+  `summary.html.j2`.
 
 ## 5. Remediation (A77)
 

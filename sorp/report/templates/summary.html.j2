@@ -86,6 +86,16 @@
       <li><strong>CVSS 3.1:</strong> {{ report.methodology.cvss_method }}</li>
       <li><strong>Remediation:</strong> {{ report.methodology.remediation_method }}</li>
     </ul>
+    <p class="small">
+      <strong>Why the catalog band and CVSS 3.1 score can diverge (A81):</strong>
+      the catalog band is the Phase 0 risk-adjusted rubric inherited from the
+      catalog (sensitivity &times; exposure &times; privilege), while CVSS 3.1
+      measures the technical severity of the current observed exposure. Both
+      are intentional and are not reconciled: for example MC-02 is catalog
+      Critical but scores 3.1 as a masked latent ACE, while MC-04/MC-09/MC-05
+      are catalog Medium but score 8.1 for live write/delete exposure. See
+      <span class="mono">docs/severity_model.md</span> &sect;5.5.
+    </p>
     <h3>Artifacts and reproducibility</h3>
     <p>
       Source counts: {{ report.methodology.artifact_counts.comparison_mcs }} catalog rows,

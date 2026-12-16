@@ -2,9 +2,10 @@
 """SORP CLI orchestrator.
 
 Implements ``discover`` (Phase 1), ``enumerate`` (Phase 2), ``perms`` (Phase 3),
-``verify`` (Phase 4), ``eval`` (Phase 5) and ``report`` (Phase 6). Unimplemented
-verbs exit 2 with an explicit message so scripts fail loudly instead of silently
-doing nothing.
+``verify`` (Phase 4), ``eval`` (Phase 5), ``report`` (Phase 6) and
+``remediate`` (Phase 7; generate scripts/diff only, operator-applied).
+Unimplemented verbs exit 2 with an explicit message so scripts fail loudly
+instead of silently doing nothing.
 """
 
 from __future__ import annotations
@@ -43,6 +44,13 @@ from sorp.eval import (
     write_matrix,
 )
 from sorp.report import ReportBuildError, generate_report
+from sorp.remediate import (
+    REBUILD_SCRIPT_NAME,
+    RemediateError,
+    compare_runs,
+    generate_remediation,
+    write_diff,
+)
 from sorp.verify.calibrate import CalibrationError
 from sorp.verify.engine import VerificationEngine, VerifyError, VerifySettings
 from sorp.verify.probes.print import live_queue_property_reader
@@ -65,6 +73,7 @@ NOT_IMPLEMENTED = set(COMMANDS) - {
     "verify",
     "eval",
     "report",
+    "remediate",
 }
 
 LOGGER = logging.getLogger("sorp")
@@ -170,6 +179,63 @@ def build_parser() -> argparse.ArgumentParser:
         "--out-dir",
         default="",
         help="output directory inside the run (default: [paths] report_dir = report)",
+    )
+
+    remediate_parser = sub.add_parser(
+        "remediate",
+        help="Phase 7: generate remediation scripts (and rollback) from report.json",
+    )
+    remediate_parser.add_argument(
+        "--report",
+        default="",
+        help="Phase 6 report.json (default: latest report under --runs-root)",
+    )
+    remediate_parser.add_argument(
+        "--policy",
+        default="",
+        help="policy.yaml path (default: [paths] policy)",
+    )
+    remediate_parser.add_argument(
+        "--out-dir",
+        default="",
+        help="output directory (default: runs/<report-run>-p7/remediate)",
+    )
+    remediate_parser.add_argument(
+        "--mc06-script",
+        default="",
+        help=f"path to {REBUILD_SCRIPT_NAME} (default: scripts/{REBUILD_SCRIPT_NAME})",
+    )
+    remediate_sub = remediate_parser.add_subparsers(dest="remediate_command")
+    remediate_diff = remediate_sub.add_parser(
+        "diff",
+        help="compare before/after/idempotent verify runs using the A70 rules",
+    )
+    remediate_diff.add_argument("--before-run", required=True, help="pre-remediation verify run")
+    remediate_diff.add_argument("--after-run", required=True, help="post-remediation verify run")
+    remediate_diff.add_argument(
+        "--idempotent-run",
+        default="",
+        help="second-apply verify run (optional but required for idempotency evidence)",
+    )
+    remediate_diff.add_argument(
+        "--policy",
+        default="",
+        help="policy.yaml path (default: [paths] policy)",
+    )
+    remediate_diff.add_argument(
+        "--out-dir",
+        default="",
+        help="directory for diff.json and manifest.json (default: inferred <p7>/remediate)",
+    )
+    remediate_diff.add_argument(
+        "--out",
+        default="",
+        help="explicit diff.json path (overrides --out-dir)",
+    )
+    remediate_diff.add_argument(
+        "--manifest",
+        default="",
+        help="explicit manifest.json path to update",
     )
 
     for name in NOT_IMPLEMENTED:
@@ -863,6 +929,132 @@ def cmd_report(args: argparse.Namespace) -> int:
     return 0
 
 
+def _latest_report_artifact(runs_root: str | Path) -> Path:
+    root = Path(runs_root)
+    candidates = sorted(
+        (p for p in root.glob("*/report/report.json") if p.is_file()),
+        key=lambda p: p.parent.parent.name,
+    )
+    if not candidates:
+        raise RemediateError(
+            f"no report/report.json under {root}; run `python main.py report` first"
+        )
+    return candidates[-1]
+
+
+def _infer_remediate_dir(after_run: Path) -> Path | None:
+    name = after_run.name
+    if name.endswith("-after"):
+        base = name[: -len("-after")]
+        candidate = after_run.parent / base / "remediate"
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def _cmd_remediate_diff(args: argparse.Namespace) -> int:
+    lab = load_ini(args.ini)
+    policy_path = Path(args.policy) if getattr(args, "policy", "") else Path(
+        lab.get("paths", "policy", fallback="config/policy.yaml")
+    )
+    policy = load_policy(policy_path)
+    before = Path(args.before_run)
+    after = Path(args.after_run)
+    idempotent = Path(args.idempotent_run) if args.idempotent_run else None
+    diff = compare_runs(
+        before_run=before,
+        after_run=after,
+        idempotent_run=idempotent,
+        policy=policy,
+    )
+
+    out_dir = (
+        Path(args.out_dir)
+        if getattr(args, "out_dir", "")
+        else _infer_remediate_dir(after)
+    )
+    if getattr(args, "out", ""):
+        out_path = Path(args.out)
+    elif out_dir is not None:
+        out_path = out_dir / "diff.json"
+    else:
+        out_path = after / "diff.json"
+
+    manifest_arg = getattr(args, "manifest", "")
+    if manifest_arg:
+        manifest_path: Path | None = Path(manifest_arg)
+    elif out_dir is not None:
+        manifest_path = out_dir / "manifest.json"
+    else:
+        manifest_path = None
+    write_diff(diff, out_path=out_path, manifest_path=manifest_path)
+
+    delta = diff["delta"]
+    print(f"before:    {before}  line_a={diff['before']['line_a_count']} line_b={diff['before']['line_b_count']}")
+    print(f"after:     {after}  line_a={diff['after']['line_a_count']} line_b={diff['after']['line_b_count']}")
+    if idempotent is not None:
+        print(
+            f"idempotent:{idempotent}  line_a={diff['idempotent']['line_a_count']} "
+            f"line_b={diff['idempotent']['line_b_count']}"
+        )
+    print(
+        "delta:     "
+        f"line_a=-{delta['line_a_reduction']} line_b=-{delta['line_b_reduction']} "
+        f"cleared={','.join(delta['cleared_mcs']) or '-'} "
+        f"remaining={','.join(delta['remaining_mcs']) or '-'}"
+    )
+    print(f"success:   {diff['checks']['success']}")
+    print(f"output:    {out_path}")
+    if manifest_path is not None:
+        print(f"manifest:  {manifest_path}")
+    return 0 if diff["checks"]["success"] else 2
+
+
+def _cmd_remediate_generate(args: argparse.Namespace) -> int:
+    lab = load_ini(args.ini)
+    policy_path = Path(args.policy) if getattr(args, "policy", "") else Path(
+        lab.get("paths", "policy", fallback="config/policy.yaml")
+    )
+    policy = load_policy(policy_path)
+    report_path = (
+        Path(args.report) if args.report else _latest_report_artifact(args.runs_root)
+    )
+    if args.out_dir:
+        out_dir = Path(args.out_dir)
+    else:
+        report_run = report_path.parent.parent
+        out_dir = Path(args.runs_root) / f"{report_run.name}-p7" / "remediate"
+    mc06_script = Path(args.mc06_script) if args.mc06_script else None
+    manifest = generate_remediation(
+        report_path=report_path,
+        policy=policy,
+        out_dir=out_dir,
+        mc06_script_path=mc06_script,
+    )
+    counts = manifest["counts"]
+    print(f"report:    {report_path}")
+    print(f"out:       {out_dir}")
+    print(
+        "findings:  "
+        f"confirmed={counts['confirmed_findings']} generated={counts['generated_count']} "
+        f"pre_step={counts['pre_step_mc']} not_generated={counts['not_generated']}"
+    )
+    print(
+        "outputs:   "
+        "remediation.ps1 remediation.sh remediation.json "
+        "remediation-rollback.ps1 remediation-rollback.sh snapshots/pre/"
+    )
+    return 0
+
+
+def cmd_remediate(args: argparse.Namespace) -> int:
+    # Offline artifact generation/diff only; no socket is opened, so the
+    # network kill switch is not required (same posture as eval/report).
+    if getattr(args, "remediate_command", None) == "diff":
+        return _cmd_remediate_diff(args)
+    return _cmd_remediate_generate(args)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -890,6 +1082,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_eval(args)
         if args.command == "report":
             return cmd_report(args)
+        if args.command == "remediate":
+            return cmd_remediate(args)
         return cmd_perms(args)
     except (
         ConfigError,
@@ -903,6 +1097,7 @@ def main(argv: list[str] | None = None) -> int:
         BaselineError,
         ReportError,
         ReportBuildError,
+        RemediateError,
     ) as exc:
         LOGGER.error("%s", exc)
         return 1
