@@ -131,7 +131,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--run-baseline",
         action="store_true",
         help="capture a fresh baseline with nmap/smbmap/enum4linux-ng "
-             "(requires SORP_KILL_SWITCH=1); records per-tool timestamps",
+             "(requires SORP_KILL_SWITCH=0); records per-tool timestamps",
     )
     eval_parser.add_argument(
         "--catalog",
