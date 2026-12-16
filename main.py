@@ -2,8 +2,9 @@
 """SORP CLI orchestrator.
 
 Implements ``discover`` (Phase 1), ``enumerate`` (Phase 2), ``perms`` (Phase 3),
-and ``verify`` (Phase 4). Unimplemented verbs exit 2 with an explicit message so
-scripts fail loudly instead of silently doing nothing.
+``verify`` (Phase 4), ``eval`` (Phase 5) and ``report`` (Phase 6). Unimplemented
+verbs exit 2 with an explicit message so scripts fail loudly instead of silently
+doing nothing.
 """
 
 from __future__ import annotations
@@ -41,6 +42,7 @@ from sorp.eval import (
     run_baseline_capture,
     write_matrix,
 )
+from sorp.report import ReportBuildError, generate_report
 from sorp.verify.calibrate import CalibrationError
 from sorp.verify.engine import VerificationEngine, VerifyError, VerifySettings
 from sorp.verify.probes.print import live_queue_property_reader
@@ -56,7 +58,14 @@ COMMANDS = (
     "remediate",
     "run-all",
 )
-NOT_IMPLEMENTED = set(COMMANDS) - {"discover", "enumerate", "perms", "verify", "eval"}
+NOT_IMPLEMENTED = set(COMMANDS) - {
+    "discover",
+    "enumerate",
+    "perms",
+    "verify",
+    "eval",
+    "report",
+}
 
 LOGGER = logging.getLogger("sorp")
 
@@ -142,6 +151,25 @@ def build_parser() -> argparse.ArgumentParser:
         "--out-dir",
         default="",
         help="output directory inside the run (default: [paths] eval_dir = eval)",
+    )
+
+    report_parser = sub.add_parser(
+        "report", help="Phase 6: render HTML + JSON report from run artifacts"
+    )
+    report_parser.add_argument(
+        "--run-dir",
+        default="",
+        help="run directory holding eval/perms/verify artifacts (default: latest)",
+    )
+    report_parser.add_argument(
+        "--catalog",
+        default="docs/misconfig_catalog.md",
+        help="catalog markdown (default: docs/misconfig_catalog.md)",
+    )
+    report_parser.add_argument(
+        "--out-dir",
+        default="",
+        help="output directory inside the run (default: [paths] report_dir = report)",
     )
 
     for name in NOT_IMPLEMENTED:
@@ -778,6 +806,63 @@ def cmd_eval(args: argparse.Namespace) -> int:
     return 0
 
 
+def _latest_report_run(runs_root: str | Path) -> Path:
+    root = Path(runs_root)
+    candidates = sorted(
+        (
+            p
+            for p in root.glob("*")
+            if (p / "eval" / "comparison.json").exists()
+            and (p / "perms" / "effective.json").exists()
+            and (p / "verify" / "observations.jsonl").exists()
+        ),
+        key=lambda p: p.name,
+    )
+    if not candidates:
+        raise ReportBuildError(
+            f"no run with eval/perms/verify artifacts under {root}; run `python main.py eval` first"
+        )
+    return candidates[-1]
+
+
+def cmd_report(args: argparse.Namespace) -> int:
+    # Report reads artifacts only; no socket is opened, so the kill switch is
+    # not required (same posture as eval's offline path).
+    lab = load_ini(args.ini)
+    policy_path = lab.get("paths", "policy", fallback="config/policy.yaml")
+    policy = load_policy(policy_path)
+    catalog_path = Path(args.catalog)
+    if not catalog_path.exists():
+        raise ReportBuildError(f"catalog not found: {catalog_path}")
+    run_dir = Path(args.run_dir) if args.run_dir else _latest_report_run(args.runs_root)
+    out_name = str(args.out_dir or lab.get("paths", "report_dir", fallback="report"))
+    out_arg = Path(out_name)
+    out_dir = out_arg if out_arg.is_absolute() else run_dir / out_arg
+    formats_raw = str(lab.get("report", "formats", fallback="html,json"))
+    formats = [fmt.strip().lower() for fmt in formats_raw.split(",") if fmt.strip()]
+    report, paths = generate_report(
+        run_dir=run_dir,
+        policy=policy,
+        catalog_path=catalog_path,
+        out_dir=out_dir,
+        formats=formats,
+    )
+    access = sum(1 for f in report["findings"] if f["kind"] == "access")
+    latent = sum(1 for f in report["findings"] if f["kind"] == "latent")
+    clean = report["clean_control"]
+    print(f"run:       {run_dir}")
+    print(f"findings:  {len(report['findings'])} (access={access}, latent={latent})")
+    print(
+        f"control:   {clean['resource']} findings={clean['findings']} "
+        f"risk_score={clean['risk_score']}"
+    )
+    print(f"output:    {paths['json']}")
+    print(f"html:      {paths['html']}")
+    if "pdf" in formats:
+        print("pdf:       deferred (A80); HTML emitted")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -803,6 +888,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_verify(args)
         if args.command == "eval":
             return cmd_eval(args)
+        if args.command == "report":
+            return cmd_report(args)
         return cmd_perms(args)
     except (
         ConfigError,
@@ -815,6 +902,7 @@ def main(argv: list[str] | None = None) -> int:
         CalibrationError,
         BaselineError,
         ReportError,
+        ReportBuildError,
     ) as exc:
         LOGGER.error("%s", exc)
         return 1

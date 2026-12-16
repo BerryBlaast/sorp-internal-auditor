@@ -3,6 +3,11 @@
 Every open decision from the Phase 0 kick-off is recorded here. If an assumption is later
 invalidated, the affected phases are listed so the blast radius is explicit.
 
+Note: The A-number scheme has gaps (A50, A64–A66 are not recorded). These are historical
+gaps in the numbering — the corresponding fixes are documented in commit messages and
+code. A51 was recorded in Phase 6 after being referenced in Phase 6's prompt before being
+documented.
+
 ## A. Team and schedule
 
 | ID | Assumption | Rationale | Impact if wrong |
@@ -165,3 +170,13 @@ A69 — Phase 3 perms loader accepts identities.json with groups[] array separat
 | A74 | **`docs/evaluation_matrix.md` is created by Phase 5 with the canonical columns**: `MC, status, host, policy resource, intended, catalog observed, SORP verdict, SORP rationale, SORP evidence ref, baseline verdict, baseline rationale, baseline evidence ref, SORP TTF, baseline TTF, notes`. The file never existed on `main`, so Phase 5 defines the set; Person B reviews it at the next sync. Eval runs write their matrix into the run directory (`eval/evaluation_matrix.md`) and never rewrite `docs/`, so a published snapshot is only changed deliberately | Phase 5 / A3 |
 | A75 | **MC-08 is a hardening drift, not a detection.** The real `fs01` reports SMB signing `required`, while the catalog documents "enabled but not required". SORP's verify row is therefore "not reproduced", not "detected", and the baseline agrees (`signing required: true`). MC-08 sits outside the 15-entry access denominator as a standalone hardening row; the real signing behaviour is recorded in the Phase 1 calibration | Phase 5 / A57 |
 | A76 | **`--run-baseline` help text said `SORP_KILL_SWITCH=1`; the kill switch requires the exact string `"0"` per `runtime.py::require_kill_switch`.** Corrected the help string to `SORP_KILL_SWITCH=0`. No behavioral change — help text only. | A76 / Phase 5 cleanup |
+
+## P. Phase 6 reporting
+
+| ID | Decision | Source |
+|---|---|---|
+| A51 | **MC-07 is a config-state finding, not an access-probe finding.** Windows Server 2022 blocks anonymous SMB2/3 tree connects by default, even when `RestrictAnonymous=0` and `NullSessionShares` is populated. SORP detects MC-07 via configuration-state queries (guest account status via SAMR, `RestrictAnonymous`/`NullSessionShares` registry values), not via successful anonymous tree connect. Verification probes for MC-07 record `not_verifiable` with `evidence_insufficient` reason. This is documented behavior of the Windows platform, not a false negative. MC-07 is excluded from the access denominator (A70) and reported in the baseline-comparison matrix as config-state-only | Phase 6 / R5 |
+| A77 | **Phase 6 remediation text in finding cards is descriptive intent** (authored from catalog `Intended` state), not executable commands. Phase 7's remediation generator will emit the actual `icacls` / `Set-SmbShare` / Samba / printer-ACL commands matching this intent. Phase 6 does not modify `docs/misconfig_catalog.md` — the catalog stays a frozen reference | Phase 6 gate Q1 |
+| A78 | **CVSS vectors in the report are derived from actual recorded effective exposure**, not from catalog severity or boilerplate. Where a resource has both an access finding and a latent ACE finding, the report issues separate sub-findings with distinct vectors and rationale. The Phase 6 opening prompt examples (MC-03 `C:H/I:N/A:N`, MC-04 orphan-SID) were based on mistaken assumptions about the actual observations and are superseded by the real data | Phase 6 gate Q2 |
+| A79 | **Report severity band inherits from catalog `Sev`.** `risk_score = S × E × P` is computed as supporting decomposition and ordering key: `S = policy.yaml#sensitivity_weights` (low=1, medium=2, high=3, critical=4); `E = max exposure` across violating ops (list=1, write=2, read=3, delete=4, manage=4); `P = max subject privilege` (elevated=1, service=2, standard=3, consultant=4, guest=5). Re-derivation was considered and rejected (4 of 7 findings would change band vs catalog: MC-04, MC-16 Medium→Critical; MC-09, MC-01 Medium→High). The 3-axis decomposition is shown per finding; sort within each band by `risk_score` descending. Clean control rule: `risk_score = 0` when `observed_effective_ops ⊆ policy_granted_ops` (fs01.engagement scores 0 and produces no card) | Phase 6 gate Q3 |
+| A80 | **PDF output deferred.** WeasyPrint is not available in the project `.venv`. Phase 6 deliverables are HTML + JSON. HTML is fully styled via inline CSS in the Jinja2 templates. PDF rendering is documented as a future enhancement (requires weasyprint or equivalent); HTML output is sufficient for viva demonstration via browser or HTML-to-PDF conversion in a user-installed tool. `config/lab.ini [report] formats` stays `html,pdf,json` (aspirational); requesting pdf logs `PDF deferred per A80; HTML emitted` and skips PDF | Phase 6 gate A |

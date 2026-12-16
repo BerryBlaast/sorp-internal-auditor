@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SORP Assessment Report — Run {{ report.run_id }}</title>
+  <style>
+    :root {
+      --ink: #17202a;
+      --muted: #5b6773;
+      --line: #d5dce3;
+      --soft: #f4f7f9;
+      --accent: #123a5c;
+      --critical: #8e1b1b;
+      --high: #b45309;
+      --medium: #8a6d00;
+      --low: #355e3b;
+      --fail: #9b1c1c;
+      --pass: #1f5f3a;
+      --na: #6b7280;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: #eef2f5;
+      font-family: "Times New Roman", Times, Georgia, serif;
+      line-height: 1.5;
+    }
+    main {
+      max-width: 1180px;
+      margin: 0 auto;
+      background: #fff;
+      padding: 42px 52px 56px;
+      box-shadow: 0 2px 18px rgba(0, 0, 0, 0.08);
+    }
+    h1, h2, h3, h4 { font-family: Arial, Helvetica, sans-serif; color: var(--accent); line-height: 1.25; }
+    h1 { font-size: 1.75rem; margin: 0 0 8px; text-align: center; }
+    h2 { font-size: 1.25rem; border-bottom: 2px solid var(--accent); padding-bottom: 5px; margin-top: 34px; }
+    h3 { font-size: 1.05rem; margin: 0 0 8px; }
+    p { margin: 0 0 10px; }
+    a { color: var(--accent); }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 8px 18px;
+      margin: 12px 0 20px;
+      padding: 12px 16px;
+      background: var(--soft);
+      border: 1px solid var(--line);
+      font-family: Arial, Helvetica, sans-serif;
+      font-size: 0.86rem;
+    }
+    .meta-grid strong { color: var(--muted); font-weight: 600; }
+    .abstract {
+      border-left: 4px solid var(--accent);
+      padding: 12px 16px;
+      background: #f7fafc;
+      margin: 14px 0 18px;
+    }
+    .callout {
+      border: 1px solid var(--line);
+      border-left: 4px solid var(--pass);
+      background: #f6fbf7;
+      padding: 10px 14px;
+      margin: 12px 0;
+    }
+    blockquote {
+      margin: 10px 0;
+      padding: 10px 14px;
+      border-left: 3px solid var(--muted);
+      color: #2b3945;
+      background: var(--soft);
+      font-style: italic;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 10px 0 18px;
+      font-family: Arial, Helvetica, sans-serif;
+      font-size: 0.82rem;
+    }
+    th, td {
+      border: 1px solid var(--line);
+      padding: 6px 8px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th { background: #e8eef3; color: var(--accent); font-weight: 700; }
+    tbody tr:nth-child(even) { background: #fafcfd; }
+    code, .mono {
+      font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      font-size: 0.84em;
+      overflow-wrap: anywhere;
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 10px;
+      color: #fff;
+      font-family: Arial, Helvetica, sans-serif;
+      font-size: 0.74rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+    .badge.Critical { background: var(--critical); }
+    .badge.High { background: var(--high); }
+    .badge.Medium { background: var(--medium); }
+    .badge.Low { background: var(--low); }
+    .badge.latent { background: #5b4b8a; }
+    .badge.access { background: #14532d; }
+    .finding-card {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 18px 20px;
+      margin: 18px 0 24px;
+      page-break-inside: avoid;
+      background: #fff;
+    }
+    .finding-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      border-bottom: 1px solid var(--line);
+      padding-bottom: 10px;
+      margin-bottom: 12px;
+    }
+    .finding-head h3 { margin: 0 0 4px; font-size: 1.15rem; }
+    .finding-meta { color: var(--muted); font-family: Arial, Helvetica, sans-serif; font-size: 0.82rem; }
+    .kv {
+      display: grid;
+      grid-template-columns: 170px 1fr;
+      gap: 4px 14px;
+      margin: 8px 0 12px;
+      font-size: 0.9rem;
+    }
+    .kv dt { font-weight: 700; color: var(--accent); font-family: Arial, Helvetica, sans-serif; font-size: 0.82rem; }
+    .kv dd { margin: 0; overflow-wrap: anywhere; }
+    .matrix-table { font-size: 0.72rem; }
+    .matrix-table th, .matrix-table td { padding: 4px 5px; }
+    .matrix-table th.rot { max-width: 90px; overflow-wrap: anywhere; }
+    .cell-pass { background: #eaf7ee; color: var(--pass); font-weight: 700; text-align: center; }
+    .cell-fail { background: #fdecec; color: var(--fail); font-weight: 700; text-align: center; }
+    .cell-not_verifiable { background: #f1f3f5; color: var(--na); text-align: center; }
+    .small { font-size: 0.8rem; color: var(--muted); }
+    .refs li { margin-bottom: 6px; font-size: 0.88rem; }
+    .limitations li { margin-bottom: 10px; }
+    ul, ol { margin: 6px 0 12px 22px; padding: 0; }
+    .note { font-size: 0.86rem; color: var(--muted); }
+    @media print {
+      body { background: #fff; }
+      main { box-shadow: none; max-width: none; padding: 0; }
+      .finding-card { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>SORP — Security Assessment Report</h1>
+    <div class="meta-grid">
+      <div><strong>Run ID</strong><br><span class="mono">{{ report.run_id }}</span></div>
+      <div><strong>Lab</strong><br>{{ report.lab_id }}</div>
+      <div><strong>Source timestamp</strong><br>{{ report.generated_at }}</div>
+      <div><strong>Phase / schema</strong><br>Phase {{ report.phase }} · report v{{ report.schema_version }}</div>
+    </div>
+  </header>
+
+  {% include "summary.html.j2" %}
+
+  <section id="findings">
+    <h2>III. Findings</h2>
+    <p class="note">
+      {{ report.findings|length }} confirmed finding cards: access-verifiable violations are
+      derived from observed allow outcomes outside policy (Line A); latent cards are masked
+      ACL-layer over-grants with no observed effective access (Line B only). Each card links
+      catalog metadata, effective-permission reason chains, evidence references, CVSS 3.1
+      vector/score and Phase 6 remediation intent.
+    </p>
+    {% for finding in report.findings %}
+      {% include "finding.html.j2" %}
+    {% endfor %}
+  </section>
+
+  <section id="matrix">
+    <h2>IV. Intended-vs-Observed Access Matrix</h2>
+    <p>
+      {{ report.matrix.definition }} A cell is <strong>FAIL</strong> when recorded effective
+      operations are not a subset of policy grants, <strong>PASS</strong> otherwise, and
+      <strong>N/A</strong> when no verified ACL observation exists.
+    </p>
+    <p class="small">
+      Cells: {{ report.matrix.summary.pass }} pass · {{ report.matrix.summary.fail }} fail ·
+      {{ report.matrix.summary.not_verifiable }} not verifiable across
+      {{ report.matrix.summary.subjects }} accounts × {{ report.matrix.summary.resources }} resources.
+    </p>
+    <div style="overflow-x:auto">
+      <table class="matrix-table">
+        <thead>
+          <tr>
+            <th>Account</th>
+            {% for col in report.matrix.column_labels %}
+              <th class="rot" title="{{ col.id }} · {{ col.kind }} · sensitivity {{ col.sensitivity }}">
+                {{ col.id }}
+                {% if col.catalog_ids %}<br><span class="small">{{ col.catalog_ids|join(", ") }}</span>{% endif %}
+              </th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in report.matrix.row_labels %}
+            <tr>
+              <th scope="row" title="{{ row.account }} · {{ row.department }} · privilege {{ row.privilege }}">
+                {{ row.id }}<br><span class="small">{{ row.privilege }}</span>
+              </th>
+              {% for col in report.matrix.column_labels %}
+                {% set cell = report.matrix.cells[row.id][col.id] %}
+                <td class="cell-{{ cell.status }}"
+                    title="intended: {{ cell.intended_ops|join(', ') or '—' }}; observed: {{ cell.observed_ops|join(', ') or '—' }}; over-grant: {{ cell.overgrant_ops|join(', ') or '—' }}{% if cell.evidence_gap %}; gap: {{ cell.evidence_gap }}{% endif %}">
+                  {% if cell.status == "pass" %}PASS
+                  {% elif cell.status == "fail" %}FAIL
+                  {% else %}N/A{% endif %}
+                </td>
+              {% endfor %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="small">
+      Clean control confirmation: {{ report.clean_control.resource }} —
+      {{ report.clean_control.confirmation }}
+    </p>
+  </section>
+
+  <section id="severity">
+    <h2>V. Severity and CVSS Summary</h2>
+    <p>
+      Severity bands are inherited from the catalog (A79); <span class="mono">risk_score = S × E × P</span>
+      is supporting decomposition and within-band ordering. CVSS 3.1 vectors are derived from
+      actual recorded effective exposure (A78), not catalog severity.
+    </p>
+    <table>
+      <thead>
+        <tr>
+          <th>MC</th>
+          <th>Kind</th>
+          <th>Band</th>
+          <th>S</th>
+          <th>E</th>
+          <th>P</th>
+          <th>risk_score</th>
+          <th>CVSS 3.1 vector</th>
+          <th>Score</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for finding in report.findings %}
+          <tr>
+            <td><strong>{{ finding.mc }}</strong></td>
+            <td>{{ finding.display_kind }}</td>
+            <td><span class="badge {{ finding.severity.band }}">{{ finding.severity.band }}</span></td>
+            <td>{{ finding.severity.axes.sensitivity_weight }}</td>
+            <td>{{ finding.severity.axes.exposure_weight }}</td>
+            <td>{{ finding.severity.axes.privilege_weight }}</td>
+            <td><strong>{{ finding.severity.risk_score }}</strong></td>
+            <td class="mono">{{ finding.cvss.vector }}</td>
+            <td>{{ finding.cvss.score }} ({{ finding.cvss.rating }})</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <div class="callout">
+      <strong>Clean control:</strong>
+      {{ report.clean_control.resource }} scored {{ report.clean_control.risk_score }},
+      tested {{ report.clean_control.tested }} subjects, and generated
+      {{ report.clean_control.findings }} finding cards (0 false positives).
+      Observed effective operations were a subset of policy grants for every subject.
+    </div>
+    <div class="callout">
+      <strong>PDF deferral (A80):</strong>
+      Requested formats: {{ report.formats.requested|join(", ") }}; emitted formats:
+      {{ report.formats.emitted|join(", ") }}. PDF status: {{ report.formats.pdf.status }}.
+      {{ report.formats.pdf.reason }}
+    </div>
+  </section>
+
+  <section id="gaps">
+    <h2>VI. Evidence Gaps and Out-of-Scope Items</h2>
+    <h3>Not verifiable (excluded from the detection rate)</h3>
+    {% if report.evidence_gaps.not_verifiable %}
+      <table>
+        <thead><tr><th>MC</th><th>Resource</th><th>Host</th><th>Rationale</th></tr></thead>
+        <tbody>
+          {% for item in report.evidence_gaps.not_verifiable %}
+            <tr>
+              <td>{{ item.mc }}</td>
+              <td class="mono">{{ item.resource }}</td>
+              <td>{{ item.host }}</td>
+              <td>{{ item.rationale }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p>None.</p>
+    {% endif %}
+    <h3>Not evaluable (lab drift)</h3>
+    {% for item in report.evidence_gaps.not_evaluable %}
+      <p><strong>{{ item.mc }}</strong> — {{ item.rationale }}</p>
+    {% else %}
+      <p>None.</p>
+    {% endfor %}
+    <h3>Hardening-only / not reproduced</h3>
+    {% for item in report.evidence_gaps.hardening_not_reproduced %}
+      <p><strong>{{ item.mc }}</strong> — {{ item.rationale }}</p>
+    {% else %}
+      <p>None.</p>
+    {% endfor %}
+    <h3>Deferred entries (NFS)</h3>
+    {% for item in report.evidence_gaps.deferred %}
+      <p><strong>{{ item.mc }}</strong> — {{ item.rationale }}</p>
+    {% else %}
+      <p>None.</p>
+    {% endfor %}
+  </section>
+
+  <section id="limitations">
+    <h2>VII. Limitations and Recorded Assumptions</h2>
+    <ul class="limitations">
+      {% for item in report.limitations %}
+        <li><strong>{{ item.id }} — {{ item.title }}.</strong> {{ item.text }}</li>
+      {% endfor %}
+    </ul>
+    <p class="note">
+      {{ report.remediation_policy.note }} ({{ report.remediation_policy.assumption }})
+    </p>
+  </section>
+
+  <section id="references">
+    <h2>References</h2>
+    <ol class="refs">
+      {% for ref in report.methodology.references %}
+        <li value="{{ loop.index }}">{{ ref.citation }}</li>
+      {% endfor %}
+    </ol>
+  </section>
+
+  <footer class="small">
+    Generated offline from run artifacts by Phase 6 (<span class="mono">sorp/report</span>).
+    No discovery, enumeration, permission calculation or verification probe was re-run.
+  </footer>
+</main>
+</body>
+</html>

@@ -1,0 +1,102 @@
+  <section id="executive-summary">
+    <h2>I. Executive Summary</h2>
+    <div class="abstract">
+      <p><strong>Research question (Phase 5 [2]):</strong></p>
+      <blockquote>{{ report.executive_summary.research_question }}</blockquote>
+      <p><strong>Answer:</strong> {{ report.executive_summary.research_question_answer }}</p>
+      <p><strong>Headline:</strong> {{ report.executive_summary.opening_statement }}</p>
+    </div>
+    <table>
+      <thead>
+        <tr><th>Metric</th><th>SORP</th><th>Baseline</th></tr>
+      </thead>
+      <tbody>
+        {% set m = report.executive_summary.metrics %}
+        <tr>
+          <td>Access detection (Line A)</td>
+          <td><strong>{{ m.line_a.detected }}/{{ m.line_a.denominator }}</strong>
+            ({{ m.line_a.detected_mcs|join(", ") }})</td>
+          <td>primary {{ m.baseline_primary.detected }}/{{ m.baseline_primary.denominator }},
+            {{ m.baseline_primary.false_positives }} FP</td>
+        </tr>
+        <tr>
+          <td>Latent over-grant (Line B)</td>
+          <td><strong>{{ m.line_b.detected }}/{{ m.line_b.denominator }}</strong>
+            ({{ m.line_b.detected_mcs|join(", ") }})</td>
+          <td>not modelled</td>
+        </tr>
+        <tr>
+          <td>Fault-verified (catalogued principal)</td>
+          <td><strong>{{ m.fault_verified.detected }}/{{ m.fault_verified.denominator }}</strong>
+            ({{ m.fault_verified.detected_mcs|join(", ") }})</td>
+          <td>—</td>
+        </tr>
+        <tr>
+          <td>False positives on clean control</td>
+          <td><strong>{{ m.sorp_false_positives.false_positives }}/{{ m.sorp_false_positives.tested }}</strong>
+            ({{ m.sorp_false_positives.clean_control|join(", ") }})</td>
+          <td>{{ m.baseline_primary.false_positives }}</td>
+        </tr>
+        <tr>
+          <td>Sensitivity claims (labelled)</td>
+          <td>—</td>
+          <td>{{ m.baseline_sensitivity.claims }} claims,
+            {{ m.baseline_sensitivity.true_positives }} TP /
+            {{ m.baseline_sensitivity.false_positives }} FP</td>
+        </tr>
+        <tr>
+          <td>Denominator</td>
+          <td colspan="2">{{ m.denominator.scored }}/{{ m.denominator.live_access }}
+            access-verifiable entries; {{ m.denominator.not_verifiable }} not verifiable;
+            catalog total {{ m.denominator.catalog_total }}</td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="small">
+      Finding count: {{ report.executive_summary.metrics.finding_count }} cards
+      ({{ report.executive_summary.metrics.access_findings|length }} access,
+      {{ report.executive_summary.metrics.latent_findings|length }} latent).
+      Clean control: {{ report.clean_control.confirmation }}
+    </p>
+  </section>
+
+  <section id="methodology">
+    <h2>II. Methodology</h2>
+    <p>{{ report.methodology.overview }} [1]–[5]</p>
+    <ol>
+      {% for step in report.methodology.steps %}
+        <li>{{ step }}</li>
+      {% endfor %}
+    </ol>
+    <h3>Detection rules and denominator</h3>
+    <ul>
+      <li><strong>Line A — access violation:</strong> {{ report.methodology.detection_rules.line_a }}</li>
+      <li><strong>Line B — latent over-grant:</strong> {{ report.methodology.detection_rules.line_b }}</li>
+      <li><strong>Consistency metric:</strong> {{ report.methodology.detection_rules.match_false }}</li>
+      <li><strong>Denominator:</strong> {{ report.methodology.denominator.clause }}</li>
+      <li><strong>Baseline scoring:</strong> {{ report.methodology.baseline_scoring.definition }}
+        Sensitivity line: {{ report.methodology.baseline_scoring.sensitivity_definition }}</li>
+    </ul>
+    <h3>Severity, CVSS and remediation</h3>
+    <ul>
+      <li><strong>Severity:</strong> <span class="mono">{{ report.methodology.severity_model.formula }}</span>;
+        band inherited from catalog ({{ report.methodology.severity_model.band_source }}).
+        {{ report.methodology.severity_model.clean_control_rule }}
+        {{ report.methodology.severity_model.ordering }}</li>
+      <li><strong>CVSS 3.1:</strong> {{ report.methodology.cvss_method }}</li>
+      <li><strong>Remediation:</strong> {{ report.methodology.remediation_method }}</li>
+    </ul>
+    <h3>Artifacts and reproducibility</h3>
+    <p>
+      Source counts: {{ report.methodology.artifact_counts.comparison_mcs }} catalog rows,
+      {{ report.methodology.artifact_counts.effective_permissions }} effective permission pairs,
+      {{ report.methodology.artifact_counts.observations }} unique observations,
+      {{ report.methodology.artifact_counts.catalog_entries }} catalog entries.
+    </p>
+    <pre class="mono">{{ report.methodology.reproducibility.command }}</pre>
+    <p class="small">
+      Outputs: <span class="mono">{{ report.methodology.reproducibility.output_json }}</span> and
+      <span class="mono">{{ report.methodology.reproducibility.output_html }}</span>.
+      JSON is deterministic; rebuilding from the same artifacts yields identical content.
+    </p>
+  </section>
