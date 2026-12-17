@@ -92,12 +92,13 @@ evidence gaps (A39/A48).
   state check (the authoritative proof remains the before/after SORP verify
   runs). `-ContinueOnError` attempts every finding and suppresses the final
   aggregate throw for operator retry after a partial failure.
-* `icacls /remove:g` and SID-based `icacls /grant` always use the numeric
-  `*SID` form whenever a SID is known (including the orphan SID and
-  `GG_Sales_EMEA`); the SID is resolved from the source run's
-  `enumeration/identities.json` and ACL artifacts rather than hardcoded.
-  Before each removal the script checks the ACE via `Get-Acl` and prints
-  `[skip]` if it is already absent.
+* NTFS ACE removal uses the .NET ACL API (`Get-Acl`,
+  `SecurityIdentifier` comparison, `RemoveAccessRule`, `Set-Acl`) rather than
+  `icacls /remove:g`; this handles orphan SIDs without LSA name resolution.
+  The SID is resolved from the source run's `enumeration/identities.json` and
+  ACL artifacts rather than hardcoded. Before each removal the script checks
+  the ACE via `Get-Acl` and prints `[skip]` if it is already absent. SID-based
+  `icacls /grant` still uses the `*SID` form.
 
 ## 4. Confirmed findings → recipes
 
@@ -108,8 +109,8 @@ and still receive executable ACL removals.
 | MC | Commands (intent) |
 |---|---|
 | MC-01 | Revoke `Everyone` and `Authenticated Users` from `HR_Shared` share; grant `CORP\GG_HR_Staff` Change and `CORP\Domain Admins` Full |
-| MC-02 | `icacls C:\Shares\Finance /remove:g *S-1-5-11` (Authenticated Users) |
-| MC-03 | `icacls C:\Shares\Sales\Q4 /remove:g CORP\GG_Sales_EMEA`; keep `/inheritance:r` protected |
+| MC-02 | `Remove-SorpNtfsAce` via `Set-Acl` + `SecurityIdentifier` for `S-1-5-11` on `C:\Shares\Finance` (Authenticated Users) |
+| MC-03 | `Remove-SorpNtfsAce` via `Set-Acl` + `SecurityIdentifier` for `GG_Sales_EMEA` on `C:\Shares\Sales\Q4`; keep `/inheritance:r` protected |
 | MC-04 | Remove orphan SID `*S-1-5-21-1664528473-1905383713-4079965525-1116` from `C:\Shares\IT`; remove `consultant` from `GG_IT_Admins` |
 | MC-05 | Revoke `Everyone` from `Public` share + NTFS; grant staff subjects Read/`(OI)(CI)RX` and `it.admin` Full/`(OI)(CI)F` |
 | MC-06 | Post-rebuild: remove `GG_Sales_Staff` from `DL_HR_Managers`; keep the `DL_HR_Managers` ACE |

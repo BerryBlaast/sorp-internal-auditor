@@ -186,8 +186,9 @@ def test_only_confirmed_findings_have_executable_recipes(tmp_path: Path) -> None
     }
     assert "MC-06" not in by_mc  # pre-step, not a confirmed pre-rebuild finding
     assert "MC-06" in plan["pre_step"]["mc"]
-    assert any("/remove:g" in c and "S-1-5-11" in c for c in by_mc["MC-02"]["commands"])
-    assert any("/remove:g" in c and "GG_Sales_EMEA" in c for c in by_mc["MC-03"]["commands"])
+    assert any("Remove-SorpNtfsAce" in c and "S-1-5-11" in c for c in by_mc["MC-02"]["commands"])
+    assert any("Remove-SorpNtfsAce" in c and "GG_Sales_EMEA" in c for c in by_mc["MC-03"]["commands"])
+    assert all("/remove:g" not in c for f in by_mc.values() for c in f["commands"])
     mc04 = " ".join(by_mc["MC-04"]["commands"])
     assert "S-1-5-21-1664528473-1905383713-4079965525-1116" in mc04
     assert "GG_IT_Admins" in mc04 and "consultant" in mc04
@@ -377,19 +378,6 @@ def test_real_phase6_report_generates_seven_findings(tmp_path: Path) -> None:
     )
 
 
-def test_remove_ace_uses_sid_prefix(tmp_path: Path) -> None:
-    out, _ = _generate(tmp_path)
-    plan = json.loads((out / "remediation.json").read_text(encoding="utf-8"))
-    by_mc = {f["mc"]: f for f in plan["findings"]}
-    orphan = "*S-1-5-21-1664528473-1905383713-4079965525-1116"
-    assert any(orphan in c and "/remove:g" in c for c in by_mc["MC-04"]["commands"])
-    assert any("*S-1-5-11" in c and "/remove:g" in c for c in by_mc["MC-02"]["commands"])
-    assert any("*S-1-1-0" in c and "/remove:g" in c for c in by_mc["MC-05"]["commands"])
-    script = (out / "remediation.ps1").read_text(encoding="utf-8")
-    assert '$target = if ($Sid) { "*$Sid" } else { $Identity }' in script
-    assert "icacls $Path /remove:g $target" in script
-
-
 @pytest.mark.skipif(not REAL_REPORT.exists(), reason="real Phase 6 report artifact absent")
 def test_mc03_sid_matches_identities_artifact(tmp_path: Path) -> None:
     out = tmp_path / "real" / "remediate"
@@ -409,10 +397,13 @@ def test_mc03_sid_matches_identities_artifact(tmp_path: Path) -> None:
     plan = json.loads((out / "remediation.json").read_text(encoding="utf-8"))
     by_mc = {f["mc"]: f for f in plan["findings"]}
     mc03 = " ".join(by_mc["MC-03"]["commands"])
-    assert f"*{expected_sid}" in mc03
+    assert expected_sid in mc03
+    assert "/remove:g" not in mc03
     assert "4679965525" not in mc03
     script = (out / "remediation.ps1").read_text(encoding="utf-8")
     lines = script.splitlines()
+    assert any("Q4''s" in line and line.startswith("Write-Host '=== MC-03:") for line in lines)
+    assert not any("Q4's" in line and line.startswith("Write-Host") for line in lines)
     assert any(
         line.startswith("Invoke-SorpOperation -Finding 'MC-03' -Action { Remove-SorpNtfsAce")
         for line in lines
@@ -435,9 +426,9 @@ def test_script_idempotent_skips_absent_aces(tmp_path: Path) -> None:
         "function Grant-SorpNtfsAce", 1
     )[0]
     assert "Test-SorpNtfsAce -Path $Path -Identity $Identity -Sid $Sid" in remove_body
-    assert remove_body.index("Test-SorpNtfsAce") < remove_body.index("icacls $Path /remove:g")
+    assert remove_body.index("Test-SorpNtfsAce") < remove_body.index("Set-Acl")
     assert "[skip] ACE $Label not present on $Path" in remove_body
-    assert "Translate([System.Security.Principal.SecurityIdentifier])" in script
+    assert "System.Security.Principal.SecurityIdentifier" in script
     assert "Remove-SorpNtfsAce" in script
 
 
@@ -465,19 +456,84 @@ def test_script_continues_after_one_finding_fails(tmp_path: Path) -> None:
     assert "ContinueOnError" in script and "-ContinueOnError" in script
 
 
-def test_remove_ace_powershell_function_prepends_star(tmp_path: Path) -> None:
+def test_mc04_uses_set_acl_not_icacls(tmp_path: Path) -> None:
+    out, _ = _generate(tmp_path)
+    plan = json.loads((out / "remediation.json").read_text(encoding="utf-8"))
+    by_mc = {f["mc"]: f for f in plan["findings"]}
+    mc04 = " ".join(by_mc["MC-04"]["commands"])
+    assert "S-1-5-21-1664528473-1905383713-4079965525-1116" in mc04
+    assert "Remove-SorpNtfsAce" in mc04
+    assert "/remove:g" not in mc04
+    assert "icacls" not in mc04
+
+    script = (out / "remediation.ps1").read_text(encoding="utf-8")
+    assert "/remove:g" not in script
+    assert "& icacls $Path /remove:g" not in script
+    remove_body = script.split("function Remove-SorpNtfsAce", 1)[1].split(
+        "function Grant-SorpNtfsAce", 1
+    )[0]
+    assert "Get-Acl -LiteralPath $Path" in remove_body
+    assert "New-Object System.Security.Principal.SecurityIdentifier($Sid)" in remove_body
+    assert "Get-SorpAceSidText" in remove_body
+    assert "RemoveAccessRule" in remove_body
+    assert "Set-Acl -LiteralPath $Path -AclObject $acl" in remove_body
+    assert "icacls" not in remove_body
+    assert (
+        "# ACE removal: Get-Acl + SecurityIdentifier comparison + "
+        "RemoveAccessRule + Set-Acl" in script
+    )
+
+
+def test_invoke_sorp_operation_executes_action(tmp_path: Path) -> None:
+    out, _ = _generate(tmp_path)
+    script = (out / "remediation.ps1").read_text(encoding="utf-8")
+    start = script.index("function Invoke-SorpOperation")
+    invoke_body = script[start : start + 600]
+    assert "[scriptblock]$Action" in invoke_body
+    assert "& $Action" in invoke_body
+
+    lines = script.splitlines()
+    mc03_actions = [
+        line
+        for line in lines
+        if line.startswith("Invoke-SorpOperation -Finding 'MC-03' -Action {")
+    ]
+    assert any("Remove-SorpNtfsAce -Path 'C:\\Shares\\Sales\\Q4'" in line for line in mc03_actions)
+    assert any("Protect-SorpNtfsPath -Path 'C:\\Shares\\Sales\\Q4'" in line for line in mc03_actions)
+    assert any(
+        line.startswith("Write-Host '=== MC-03:")
+        and "Q4''s ACL protected" in line
+        for line in lines
+    )
+    assert any(
+        line.startswith("Write-Host '=== MC-04:")
+        and "consultant''s out-of-policy" in line
+        for line in lines
+    )
+    # The section heading must never break the following Invoke-SorpOperation calls.
+    assert not any(
+        "Q4's" in line or "consultant's" in line
+        for line in lines
+        if line.startswith(("Write-Host", "Write-Warning"))
+    )
+
+
+def test_orphan_sid_removal_idempotent(tmp_path: Path) -> None:
     out, _ = _generate(tmp_path)
     script = (out / "remediation.ps1").read_text(encoding="utf-8")
     remove_body = script.split("function Remove-SorpNtfsAce", 1)[1].split(
         "function Grant-SorpNtfsAce", 1
     )[0]
-    assert '$target = if ($Sid) { "*$Sid" } else { $Identity }' in remove_body
-    assert "$target = $Sid" not in remove_body
-    assert "& icacls $Path /remove:g $target" in remove_body
-    # Call sites pass the raw SID; the function adds the * prefix once.
-    assert "-Sid 'S-1-5-11'" in script
-    assert "-Sid '*S-1-5-11'" not in script
-    assert "-Sid '*S-1-5-21-1664528473-1905383713-4079965525-1116'" not in script
+    skip_guard = "if (-not (Test-SorpNtfsAce -Path $Path -Identity $Identity -Sid $Sid))"
+    assert skip_guard in remove_body
+    assert 'Write-Host "[skip] ACE $Label not present on $Path"' in remove_body
+    assert remove_body.index(skip_guard) < remove_body.index("Set-Acl")
+    assert "New-Object System.Security.Principal.SecurityIdentifier($Sid)" in remove_body
+    assert "Set-Acl -LiteralPath $Path -AclObject $acl" in remove_body
+    assert "icacls" not in remove_body
+    # The absent-ACE path returns before any ACL write.
+    skip_block = remove_body.split(skip_guard, 1)[1][:200]
+    assert "return" in skip_block
 
 
 def test_grant_with_sid_also_uses_star(tmp_path: Path) -> None:

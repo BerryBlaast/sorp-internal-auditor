@@ -254,8 +254,13 @@ def _command_text(op: Mapping[str, Any]) -> str:
             f"-AccessRight {_ps_quote(op['access_right'])} -Force"
         )
     if kind == "ntfs_remove":
-        target = f"*{op['sid']}" if op.get("sid") else str(op.get("identity") or "")
-        return f"icacls {_ps_quote(op['path'])} /remove:g {_ps_quote(target)}"
+        label = op.get("label") or op.get("identity") or op.get("sid") or "ACE"
+        return (
+            f"Remove-SorpNtfsAce -Path {_ps_quote(op['path'])} "
+            f"-Identity {_ps_quote(op.get('identity', ''))} "
+            f"-Sid {_ps_quote(op.get('sid', ''))} "
+            f"-Label {_ps_quote(label)}"
+        )
     if kind == "ntfs_grant":
         target = f"*{op['sid']}" if op.get("sid") else str(op.get("identity") or "")
         return (
@@ -746,6 +751,23 @@ function Get-SorpDomainName {
     return 'corp.local'
 }
 
+function Get-SorpAceSidText {
+    param($Rule)
+    try {
+        $ref = $Rule.IdentityReference
+        if ($ref -is [System.Security.Principal.SecurityIdentifier]) {
+            return $ref.Value
+        }
+        return $ref.Translate([System.Security.Principal.SecurityIdentifier]).Value
+    } catch {
+        try {
+            return [string]$Rule.IdentityReference.Value
+        } catch {
+            return ''
+        }
+    }
+}
+
 function Test-SorpNtfsAce {
     param(
         [string]$Path,
@@ -757,12 +779,8 @@ function Test-SorpNtfsAce {
     foreach ($rule in $acl.Access) {
         if ($rule.IsInherited) { continue }
         if ($Sid) {
-            try {
-                $ruleSid = $rule.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value
-                if ($ruleSid -ieq $Sid) { return $true }
-            } catch {
-                if ($rule.IdentityReference.Value -ieq $Sid) { return $true }
-            }
+            $ruleSid = Get-SorpAceSidText -Rule $rule
+            if ($ruleSid -ieq $Sid) { return $true }
             continue
         }
         $ruleName = Get-SorpShortName $rule.IdentityReference.Value
@@ -786,15 +804,34 @@ function Remove-SorpNtfsAce {
         Write-Host "[skip] ACE $Label not present on $Path"
         return
     }
-    $target = if ($Sid) { "*$Sid" } else { $Identity }
-    if (-not $target) {
+    $targetSid = $null
+    if ($Sid) {
+        $targetSid = New-Object System.Security.Principal.SecurityIdentifier($Sid)
+    } elseif ($Identity) {
+        try {
+            $targetSid = (New-Object System.Security.Principal.NTAccount($Identity)).Translate([System.Security.Principal.SecurityIdentifier])
+        } catch {
+            throw "Cannot resolve identity '$Identity' to a SID on $Path: $($_.Exception.Message)"
+        }
+    } else {
         throw "No identity or SID supplied for ACE removal on $Path"
     }
     if ($PSCmdlet.ShouldProcess("$Path", "Remove ACE $Label")) {
-        & icacls $Path /remove:g $target | Out-Null
-        if ($LASTEXITCODE -ne 0) {
-            throw "icacls /remove:g $target failed for $Label on $Path (exit $LASTEXITCODE)"
+        $acl = Get-Acl -LiteralPath $Path
+        $removed = $false
+        foreach ($rule in @($acl.Access)) {
+            if ($rule.IsInherited) { continue }
+            $ruleSid = Get-SorpAceSidText -Rule $rule
+            if ($ruleSid -and ($ruleSid -ieq $targetSid.Value)) {
+                $acl.RemoveAccessRule($rule) | Out-Null
+                $removed = $true
+            }
         }
+        if (-not $removed) {
+            Write-Host "[skip] ACE $Label not present on $Path"
+            return
+        }
+        Set-Acl -LiteralPath $Path -AclObject $acl
         Write-Host "[ok] removed ACE $Label from $Path"
     }
 }
@@ -1277,9 +1314,15 @@ def _render_remediation_ps1(
     for finding in findings:
         mc = finding["mc"]
         lines.append("")
-        lines.append(f"Write-Host '=== {mc}: {finding['summary']} ==='")
+        heading = f"=== {mc}: {finding['summary']} ==="
+        lines.append(f"Write-Host {_ps_quote(heading)}")
         if finding.get("note"):
             lines.append(f"# Note: {finding['note']}")
+        if any(op["kind"] == "ntfs_remove" for op in finding["operations"]):
+            lines.append(
+                "# ACE removal: Get-Acl + SecurityIdentifier comparison + "
+                "RemoveAccessRule + Set-Acl (orphan-SID safe; no icacls name lookup)."
+            )
         for op in finding["operations"]:
             lines.append(
                 "Invoke-SorpOperation -Finding "
