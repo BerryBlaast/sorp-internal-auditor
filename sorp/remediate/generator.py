@@ -257,9 +257,10 @@ def _command_text(op: Mapping[str, Any]) -> str:
         target = f"*{op['sid']}" if op.get("sid") else str(op.get("identity") or "")
         return f"icacls {_ps_quote(op['path'])} /remove:g {_ps_quote(target)}"
     if kind == "ntfs_grant":
+        target = f"*{op['sid']}" if op.get("sid") else str(op.get("identity") or "")
         return (
             f"icacls {_ps_quote(op['path'])} /grant "
-            f"{_ps_quote(op['identity'] + ':' + op['rights'])}"
+            f"{_ps_quote(target + ':' + op['rights'])}"
         )
     if kind == "ntfs_protect":
         return f"icacls {_ps_quote(op['path'])} /inheritance:r"
@@ -298,9 +299,13 @@ def _script_call(op: Mapping[str, Any]) -> str:
             f"-Label {_ps_quote(label)}"
         )
     if kind == "ntfs_grant":
+        sid_arg = (
+            f" -Sid {_ps_quote(op['sid'])}" if op.get("sid") else ""
+        )
         return (
             f"Grant-SorpNtfsAce -Path {_ps_quote(op['path'])} "
-            f"-Identity {_ps_quote(op['identity'])} "
+            f"-Identity {_ps_quote(op.get('identity', ''))}"
+            f"{sid_arg} "
             f"-Rights {_ps_quote(op['rights'])}"
         )
     if kind == "ntfs_protect":
@@ -798,22 +803,29 @@ function Grant-SorpNtfsAce {
     [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Medium')]
     param(
         [string]$Path,
-        [string]$Identity,
+        [string]$Identity = '',
+        [string]$Sid = '',
         [string]$Rights
     )
     if (-not (Test-Path -LiteralPath $Path)) {
         throw "NTFS path not found: $Path"
     }
-    if (Test-SorpNtfsAce -Path $Path -Identity $Identity) {
-        Write-Host "[skip] ACE already present: $Identity on $Path"
+    if (Test-SorpNtfsAce -Path $Path -Identity $Identity -Sid $Sid) {
+        $label = if ($Identity) { $Identity } else { $Sid }
+        Write-Host "[skip] ACE already present: $label on $Path"
         return
     }
-    if ($PSCmdlet.ShouldProcess("$Path", "Grant $Identity $Rights")) {
-        & icacls $Path /grant "${Identity}:${Rights}" | Out-Null
+    $target = if ($Sid) { "*$Sid" } else { $Identity }
+    if (-not $target) {
+        throw "No identity or SID supplied for ACE grant on $Path"
+    }
+    $label = if ($Identity) { $Identity } else { $Sid }
+    if ($PSCmdlet.ShouldProcess("$Path", "Grant $label $Rights")) {
+        & icacls $Path /grant "${target}:${Rights}" | Out-Null
         if ($LASTEXITCODE -ne 0) {
-            throw "icacls /grant failed for $Identity on $Path (exit $LASTEXITCODE)"
+            throw "icacls /grant $target failed for $label on $Path (exit $LASTEXITCODE)"
         }
-        Write-Host "[ok] granted $Identity ($Rights) on $Path"
+        Write-Host "[ok] granted $label ($Rights) on $Path"
     }
 }
 

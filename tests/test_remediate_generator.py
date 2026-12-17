@@ -463,3 +463,42 @@ def test_script_continues_after_one_finding_fails(tmp_path: Path) -> None:
         assert f"Invoke-SorpOperation -Finding '{mc}'" in script, mc
     assert "throw \"Remediation completed with $($script:SorpFailures.Count) failure(s)" in script
     assert "ContinueOnError" in script and "-ContinueOnError" in script
+
+
+def test_remove_ace_powershell_function_prepends_star(tmp_path: Path) -> None:
+    out, _ = _generate(tmp_path)
+    script = (out / "remediation.ps1").read_text(encoding="utf-8")
+    remove_body = script.split("function Remove-SorpNtfsAce", 1)[1].split(
+        "function Grant-SorpNtfsAce", 1
+    )[0]
+    assert '$target = if ($Sid) { "*$Sid" } else { $Identity }' in remove_body
+    assert "$target = $Sid" not in remove_body
+    assert "& icacls $Path /remove:g $target" in remove_body
+    # Call sites pass the raw SID; the function adds the * prefix once.
+    assert "-Sid 'S-1-5-11'" in script
+    assert "-Sid '*S-1-5-11'" not in script
+    assert "-Sid '*S-1-5-21-1664528473-1905383713-4079965525-1116'" not in script
+
+
+def test_grant_with_sid_also_uses_star(tmp_path: Path) -> None:
+    from sorp.remediate.generator import _command_text, _script_call
+
+    op = {
+        "kind": "ntfs_grant",
+        "path": r"C:\Shares\Public",
+        "identity": "",
+        "sid": "S-1-5-11",
+        "rights": "(OI)(CI)RX",
+    }
+    assert "*S-1-5-11:(OI)(CI)RX" in _command_text(op)
+    call = _script_call(op)
+    assert "-Sid 'S-1-5-11'" in call
+    assert "-Identity ''" in call
+
+    out, _ = _generate(tmp_path)
+    script = (out / "remediation.ps1").read_text(encoding="utf-8")
+    grant_body = script.split("function Grant-SorpNtfsAce", 1)[1].split(
+        "function Protect-SorpNtfsPath", 1
+    )[0]
+    assert '$target = if ($Sid) { "*$Sid" } else { $Identity }' in grant_body
+    assert "& icacls $Path /grant \"${target}:${Rights}\"" in grant_body

@@ -92,11 +92,12 @@ evidence gaps (A39/A48).
   state check (the authoritative proof remains the before/after SORP verify
   runs). `-ContinueOnError` attempts every finding and suppresses the final
   aggregate throw for operator retry after a partial failure.
-* `icacls /remove:g` always uses the numeric `*SID` form whenever a SID is
-  known (including the orphan SID and `GG_Sales_EMEA`); the SID is resolved
-  from the source run's `enumeration/identities.json` and ACL artifacts rather
-  than hardcoded. Before each removal the script checks the ACE via `Get-Acl`
-  and prints `[skip]` if it is already absent.
+* `icacls /remove:g` and SID-based `icacls /grant` always use the numeric
+  `*SID` form whenever a SID is known (including the orphan SID and
+  `GG_Sales_EMEA`); the SID is resolved from the source run's
+  `enumeration/identities.json` and ACL artifacts rather than hardcoded.
+  Before each removal the script checks the ACE via `Get-Acl` and prints
+  `[skip]` if it is already absent.
 
 ## 4. Confirmed findings → recipes
 
