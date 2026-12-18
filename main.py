@@ -760,6 +760,14 @@ def _write_json_file(path: Path, payload: object) -> Path:
     return path
 
 
+def _host_by_ip(targets_path: str | Path) -> dict[str, str]:
+    """``ip -> host id`` for mapping smbmap sessions to policy hosts (best effort)."""
+    try:
+        return {host.ip: host.id for host in load_targets(targets_path).hosts}
+    except (ConfigError, OSError):
+        return {}
+
+
 def cmd_eval(args: argparse.Namespace) -> int:
     # Eval reads artifacts only. The network kill switch gates the optional
     # live capture (--run-baseline), not the comparison itself (SN3).
@@ -792,14 +800,24 @@ def cmd_eval(args: argparse.Namespace) -> int:
             hosts=[host.ip for host in targets.enabled_hosts],
             credentials=cred_map,
         )
-        baseline = load_baseline(capture_root, source="live", timings=timings)
+        baseline = load_baseline(
+            capture_root,
+            source="live",
+            timings=timings,
+            policy=policy,
+            host_by_ip={host.ip: host.id for host in targets.hosts},
+        )
     else:
         baseline_dir = (
             Path(args.baseline_dir)
             if args.baseline_dir
             else _latest_baseline_dir(args.runs_root)
         )
-        baseline = load_baseline(baseline_dir)
+        baseline = load_baseline(
+            baseline_dir,
+            policy=policy,
+            host_by_ip=_host_by_ip(args.targets),
+        )
 
     run_dir = Path(args.run_dir) if args.run_dir else _latest_verify_run(args.runs_root)
     ctx = _open_run(args.runs_root, run_dir)
