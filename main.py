@@ -14,6 +14,7 @@ import argparse
 import json
 import logging
 import sys
+import webbrowser
 from pathlib import Path
 
 from sorp.config import ConfigError, CredentialError, load_credentials, load_ini, load_policy, load_targets
@@ -179,6 +180,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--out-dir",
         default="",
         help="output directory inside the run (default: [paths] report_dir = report)",
+    )
+    report_parser.add_argument(
+        "--open",
+        action="store_true",
+        help="open the generated report.html in the default browser (off by default; A94)",
     )
 
     remediate_parser = sub.add_parser(
@@ -926,6 +932,8 @@ def cmd_report(args: argparse.Namespace) -> int:
     print(f"html:      {paths['html']}")
     if "pdf" in formats:
         print("pdf:       deferred (A80); HTML emitted")
+    if getattr(args, "open", False):
+        webbrowser.open(paths["html"].resolve().as_uri())
     return 0
 
 
