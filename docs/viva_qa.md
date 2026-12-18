@@ -155,7 +155,8 @@ regenerated (A55–A59), and the `svc_ldap` DN was corrected to
 read canaries and the `_sorp_sandbox/verify_write_test/` write sandbox under each
 resource path (BQ4, `docs/lab_topology.md` B.10). For Phase 7, MC-06 requires the
 documented `remediate-mc06-rebuild.ps1` pre-step to restore the B.2 misconfiguration
-so it becomes the 8th finding before remediation (A73, A84,
+so it can become an 8th finding; the pre-step was not exercised in the verified
+7→0 pass (A73, A84,
 `docs/remediation_template.md` §5). No production host is modified, `lnx01` remains
 unmodified/deferred under A48, and generated remediation is operator-applied only
 (A82, A85).
@@ -210,9 +211,13 @@ The documented B.2 build says `DL_HR_Managers ⊃ GG_Sales_Staff` with an ACE na
 `DL_HR_Managers`, and `HR_Shared` had no `DL_HR_Managers` ACE, so MC-06 was
 reported "not evaluable — lab artifact contradicts documented build" (A73,
 `docs/evaluation_matrix.md` MC-06 row). Phase 7 added the documented
-`remediate-mc06-rebuild.ps1` pre-step to restore B.2 so MC-06 becomes the 8th
-finding before remediation, and the post-remediation verify confirmed 0 findings
-across all 8 evaluable entries (A73, A84, A93,
+`remediate-mc06-rebuild.ps1` pre-step to restore B.2, but that pre-step was **not
+exercised in the verified pass**: the verified Phase 7 result is **7 findings → 0**
+(MC-01, MC-02, MC-03, MC-04, MC-05, MC-09, MC-16), i.e. **0/7 verified-cleared**.
+MC-06 was never a finding in the before pass (`diff.json`: `before_finding_count: 7`,
+`mc06_cleared: false`), so it is flagged not-evaluable per A73 and is not claimed as
+cleared. The "0/8" printed by `eval` is against the frozen 8-entry denominator, one
+member of which (MC-06) is not evaluable (A73, A84, A93,
 `docs/remediation_template.md` §5; `runs/20261213T045429047861Z-p7/remediate/diff.json`).
 
 ### Q18. What does Phase 7 remediation do, and how do you know it worked?
@@ -224,8 +229,9 @@ deferred NFS, snapshot-based rollback, and no `--apply`/remote transport (A82–
 `docs/remediation_template.md` §1–§4, §6). `remediate diff` computes A70 Line A /
 Line B directly from before/after/idempotent artifacts without calling `eval`
 (A87). On real `fs01`, the Phase 7 result was 7 findings → 0, idempotent re-apply
-all `[skip]`, clean control 0, Line A 0/8, Line B 0/8, FP 0, allow 84→48 and deny
-84→120, diff `success: true` (A93,
+all `[skip]`, clean control 0, Line A 0 and Line B 0 against the frozen 8-entry
+denominator (0/7 verified-cleared; MC-06 not evaluable, A73), FP 0, allow 84→48 and
+deny 84→120, diff `success: true` (A93,
 `runs/20261213T045429047861Z-p7/remediate/diff.json`;
 `runs/20261213T045429047861Z-p7-after/report/report.html`).
 
@@ -291,8 +297,8 @@ The curated register is `docs/limitations.md`: platform gaps A39 (printer ACL
 unavailable), A48 (Samba deferred), A51 (MC-07 config-state only) and A90
 (hardened after partial failures); design choices A67 (`BUILTIN\Users`
 auto-application), A70 (access-based Line A/B) and A81 (CVSS-vs-band);
-measurement limits A72 (phase-level TTF), A73 (MC-06 lab drift, resolved for
-Phase 7) and A75 (MC-08 hardening not reproduced); fixed A91/A92; deferred A80
+measurement limits A72 (phase-level TTF), A73 (MC-06 lab drift; not evaluable, rebuild pre-step
+not exercised in the verified Phase 7 pass) and A75 (MC-08 hardening not reproduced); fixed A91/A92; deferred A80
 (PDF); and landing A93. One lab and one run means the 8-entry rate is descriptive,
 not a population estimate (`docs/experiment.md` §6; `docs/limitations.md`).
 

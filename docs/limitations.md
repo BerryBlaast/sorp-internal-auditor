@@ -16,12 +16,12 @@ A1–A93 register (extended with A94 in Phase 8).
 | A70 | Detection is access-based, not `match`-based: Line A counts observed `allow` outside policy and Line B adds masked ACL over-grants; `match == false` is only a calculator-vs-verifier consistency metric. | Design | Accepted (frozen evaluation rule) | Report Line A and Line B separately, label identity-caused hits and expose `fault_verified`; future work can improve principal attribution without changing the access-based rule. |
 | A81 | Catalog severity band and CVSS 3.1 base score answer different questions and intentionally diverge (for example MC-02 is catalog Critical but CVSS 3.1 masked-latent 3.1; MC-04 is Medium but CVSS 8.1). | Design | Accepted (documentation-only exception) | Show both views side by side on every card and explain the distinction in `docs/severity_model.md` §5.5; do not reconcile them without a rubric change. |
 | A72 | Time-to-find is phase-level only in this artifact set because per-observation start/end timestamps are absent; per-MC TTF is marked "not derivable". | Measurement | Open | State the phase-level values and their granularity rather than fabricating per-MC numbers; future runs use `eval --run-baseline` per-tool timestamps and richer observation timing. |
-| A73 | MC-06 was not evaluable in the Phase 5 lab build because the real AD group direction and HR ACE contradicted the documented B.2 build (`hr.user` was in `GG_Sales_Staff`, no `DL_HR_Managers` ACE on `HR_Shared`). | Measurement | Resolved for Phase 7 (A93) | Phase 7 runs `remediate-mc06-rebuild.ps1` as a documented pre-step so MC-06 becomes the 8th finding before remediation; future rebuilds must verify the documented B.2 state before scoring. |
+| A73 | MC-06 was not evaluable in the Phase 5 lab build because the real AD group direction and HR ACE contradicted the documented B.2 build (`hr.user` was in `GG_Sales_Staff`, no `DL_HR_Managers` ACE on `HR_Shared`). | Measurement | Open — pre-step documented, not exercised in the verified pass (A93) | `remediate-mc06-rebuild.ps1` is the documented pre-step that would make MC-06 an 8th finding; it was not run in the verified 7→0 pass; future rebuilds must verify the documented B.2 state before scoring. |
 | A75 | MC-08 is a hardening drift, not a detection: real `fs01` requires SMB signing while the catalog documents "enabled but not required", so SORP reports "not reproduced". | Measurement | Accepted (hardening row outside denominator) | Keep MC-08 as a standalone hardening row outside the 15-entry access denominator and record the real signing state; re-catalog only if the lab baseline changes. |
 | A91 | PowerShell section headings containing apostrophes (`Q4's`, `consultant's`) could terminate a single-quoted string and swallow following `Invoke-SorpOperation` lines. | Fixed | Fixed (2026-12-17) | `Write-Host` headings now go through `_ps_quote`, doubling apostrophes; generated-script tests cover the quoting path. |
 | A92 | PowerShell parses `$Path:` as a drive-qualified variable, which caused a parser error in the `Remove-SorpNtfsAce` error path. | Fixed | Fixed (2026-12-18) | Error text uses `${Path}:`; generated apply, rollback and MC-06 scripts are scanned for undelimited `$var:` references and optionally parsed with `pwsh` without execution. |
 | A80 | PDF report output is deferred because WeasyPrint is not available in the project `.venv`; Phase 6 emits self-contained HTML and JSON only. | Deferred | Open (deferred) | Use `report.html` in a browser or the user's HTML-to-PDF tool; future work is installing a renderer (WeasyPrint or headless Chromium) and enabling the PDF stage. |
-| A93 | Phase 7 remediation was verified end-to-end on real `fs01`: 7 findings → 0, idempotent re-apply all `[skip]`, clean control 0, Line A 0/8, Line B 0/8, FP 0, diff `success: true`. | Landing | Verified / closed | No workaround required; retain the before/after/idempotent runs and `diff.json` as landing evidence, and re-run the same sequence after any lab rebuild. |
+| A93 | Phase 7 remediation was verified end-to-end on real `fs01`: 7 findings → 0 (**0/7 verified-cleared**; MC-06 not evaluable, A73), idempotent re-apply all `[skip]`, clean control 0, Line A/B 0 against the frozen 8-entry denominator, FP 0, diff `success: true`. | Landing | Verified / closed | No workaround required; retain the before/after/idempotent runs and `diff.json` as landing evidence, and re-run the same sequence after any lab rebuild. |
 
 ## Category count
 
@@ -38,3 +38,12 @@ A1–A93 register (extended with A94 in Phase 8).
 For the complete assumption and decision record — including the historical numbering
 gaps and every gate decision — see [`docs/assumptions.md`](assumptions.md), the full
 A1–A93 register (extended with A94 for the Phase 8 `report --open` flag).
+
+## MC-06 in the verified remediation pass
+
+MC-06 was not evaluable in the verified remediation pass. The lab AD group direction
+was inverted versus the documentation (A73), so the MC-06 leak could not be exercised;
+the `remediate-mc06-rebuild.ps1` pre-step is documented (A84) but was not run in the
+verified pass. The 7→0 remediation claim is therefore **0/7 verified-cleared**, not a
+verified 0/8. `diff.json` records this as `mc06_evaluable: true` (policy capability)
+with `mc06_cleared: false` (not a finding in the before pass).
