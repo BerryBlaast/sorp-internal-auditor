@@ -498,8 +498,9 @@ def _baseline_rationale(
     denied = [s for s in sessions if s.get("access_denied")]
     if denied:
         return (
-            "null/anon smbmap access denied (0 shares); authenticated inventory is "
-            "it.admin capability, not a violation (A71)"
+            "baseline can assert anonymous READ/WRITE on a catalogued share but could "
+            "not observe any: null/anon smbmap access denied (0 shares, A51); "
+            "authenticated inventory is it.admin capability, not a violation (A71)"
         )
     return "no baseline finding"
 
@@ -661,20 +662,17 @@ def compare_run(
         for finding in assertive
         for mc in finding.get("catalog_ids", []) or []
     }
-    baseline_hits = sorted(set(line_a_ids) & assertive_ids)
-    # A baseline false positive is a claim that is *wrong*: it names a catalogued
-    # MC inside the denominator that SORP did not find, or an issue that is not
-    # catalogued at all. A real finding about an entry outside the access
-    # denominator (MC-07 guest access, MC-08 signing) is neither TP nor FP; it is
-    # reported as a config finding (A25, A71).
+    # Ground truth is the planted-misconfiguration catalog for BOTH tools
+    # (Claude audit #5).  A baseline claim is a true positive when it names a
+    # scored catalogue entry, whether or not SORP also found it; it is a false
+    # positive when it names nothing in the catalogue.  A real finding about an
+    # entry outside the access denominator (MC-07 guest access, MC-08 signing)
+    # is neither TP nor FP; it is reported as a config finding (A25, A71).
+    baseline_hits = sorted(assertive_ids & scored_ids)
     baseline_fp = [
         finding
         for finding in assertive
-        if (
-            set(finding.get("catalog_ids", []) or []) & scored_ids
-            and not (set(finding.get("catalog_ids", []) or []) & set(line_a_ids))
-        )
-        or not (set(finding.get("catalog_ids", []) or []) & set(by_id))
+        if not (set(finding.get("catalog_ids", []) or []) & set(by_id))
     ]
     claims = list(baseline_dict.get("sensitivity_claims", []) or [])
     sensitivity_tp = [
@@ -690,7 +688,10 @@ def compare_run(
 
     baseline_summary = {
         "primary": {
-            "definition": "violations the baseline asserts (A71)",
+            "definition": (
+                "violations the baseline asserts (A71); a claim is a TP if it names a "
+                "scored catalogue entry and an FP if it names none (catalog ground truth)"
+            ),
             "claims": len(assertive),
             "detected": len(baseline_hits),
             "denominator": len(scored_ids),
@@ -881,7 +882,15 @@ def _evaluate_entry(
                 f"{mc06_note}. lab_topology B.2 requires GG_Sales_Staff inside "
                 "DL_HR_Managers and an ACE naming DL_HR_Managers (A73)"
             ),
-            "baseline_verdict": "not detected",
+            "baseline_verdict": (
+                "detected"
+                if any(
+                    entry.id in (f.get("catalog_ids") or [])
+                    for f in (baseline or {}).get("findings", []) or []
+                    if f.get("asserts_violation")
+                )
+                else "not detected"
+            ),
             "baseline_rationale": "baseline cannot model nested groups",
         }
 
