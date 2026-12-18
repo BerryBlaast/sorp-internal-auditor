@@ -41,6 +41,54 @@ def _pass_summary(run_dir: str | Path, policy: Mapping[str, Any]) -> dict[str, A
     return summary
 
 
+def _precondition_failures(
+    before: Mapping[str, Any],
+    after: Mapping[str, Any],
+    idempotent: Mapping[str, Any] | None,
+) -> list[str]:
+    """Return human-readable reasons the passes cannot support a success claim."""
+    failures: list[str] = []
+    before_n = int(before["finding_count"])
+    after_n = int(after["finding_count"])
+    if before_n <= 0:
+        failures.append(f"before run has {before_n} findings; nothing to clear")
+    if str(before["run_id"]) == str(after["run_id"]):
+        failures.append(
+            f"before and after are the same run ({before['run_id']}); "
+            "no remediation was verified"
+        )
+    before_obs = int(before.get("observation_count", 0))
+    after_obs = int(after.get("observation_count", 0))
+    if after_obs < before_obs:
+        failures.append(
+            f"coverage dropped: before={before_obs} observations, after={after_obs}"
+        )
+    if idempotent is not None:
+        idem_obs = int(idempotent.get("observation_count", 0))
+        if idem_obs < before_obs:
+            failures.append(
+                f"coverage dropped: before={before_obs} observations, "
+                f"idempotent={idem_obs}"
+            )
+    for name, summary in (
+        ("before", before),
+        ("after", after),
+        ("idempotent", idempotent),
+    ):
+        if summary is not None and not summary.get("raw_acl_checked"):
+            failures.append(f"raw_acl_checked false on {name} pass")
+    if before_n > 0 and after_n >= before_n:
+        failures.append(
+            f"no improvement: before={before_n} findings, after={after_n}"
+        )
+    if idempotent is not None and int(idempotent["finding_count"]) != after_n:
+        failures.append(
+            f"idempotent pass differs from after: after={after_n}, "
+            f"idempotent={int(idempotent['finding_count'])}"
+        )
+    return failures
+
+
 def compare_runs(
     *,
     before_run: str | Path,
@@ -67,6 +115,14 @@ def compare_runs(
     if idempotent is not None:
         success = success and bool(idempotent["zero_findings"])
     success = success and bool(after["line_a_zero"]) and bool(after["line_b_zero"])
+
+    # Claude audit #3: "zero findings" alone is vacuously true for an empty or
+    # thin run.  Success additionally requires evidence that the passes are
+    # comparable and that something was actually cleared.
+    failures = _precondition_failures(before, after, idempotent)
+    if failures:
+        success = False
+    reason = "; ".join(failures) if failures else None
 
     return {
         "schema_version": DIFF_SCHEMA_VERSION,
@@ -106,6 +162,9 @@ def compare_runs(
             "mc06_evaluable": "MC-06" in EVALUABLE_AFTER_REBUILD,
             "mc06_cleared": "MC-06" in cleared and "MC-06" not in after_mcs,
             "evaluable_count": len(EVALUABLE_AFTER_REBUILD),
+            "preconditions_ok": not failures,
+            "failed_preconditions": failures,
+            "reason": reason,
             "success": success,
         },
         "passes": {

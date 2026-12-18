@@ -79,7 +79,8 @@ as false negatives; the remaining 7 live entries are `not_verifiable` here
 MC-12–MC-15 Samba deferred under A48). Time-to-find is phase-level only (A72).
 
 Phase 7 remediation was verified end-to-end on real `fs01`: **7 findings → 0**,
-idempotent re-apply all `[skip]`, clean control 0, Line A 0/8, Line B 0/8, FP 0,
+idempotent re-apply all `[skip]`, clean control 0, Line A 0 and Line B 0 (0/7
+verified-cleared; MC-06 not evaluable per A73), FP 0,
 allow 84→48, deny 84→120, diff `success: true` (A93).
 
 ## Per-phase summary

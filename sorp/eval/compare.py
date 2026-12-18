@@ -32,6 +32,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
+from sorp._constants import PRINCIPAL_MC
 from sorp.perms.calculator import ops_for_mask
 
 #: Entries excluded from the access denominator by Phase 0 (A25).
@@ -56,35 +57,7 @@ IGNORED_PRINCIPALS = frozenset(
 #: Which ACL principal evidences which catalogue entry when one policy
 #: resource carries more than one MC (hr_shared: MC-01/MC-06; it_admin:
 #: MC-04/MC-16).  Suffixes match the real domain SID.
-_PRINCIPAL_MC: dict[str, dict[str, str]] = {
-    "fs01.hr_shared": {
-        "S-1-1-0": "MC-01",
-        # The real share ACL also grants Authenticated Users Change; it is part
-        # of the same share-level over-grant MC-01 catalogues.
-        "S-1-5-11": "MC-01",
-        "-1107": "MC-06",
-    },
-    "fs01.printer_hr": {
-        "S-1-1-0": "MC-10",
-    },
-    "fs01.finance_shared": {
-        "S-1-5-11": "MC-02",
-    },
-    "fs01.sales_q4": {
-        "-1106": "MC-03",
-        "S-1-5-11": "MC-03",
-    },
-    "fs01.it_admin": {
-        "S-1-5-11": "MC-16",
-        "-1116": "MC-04",
-    },
-    "fs01.public": {
-        "S-1-1-0": "MC-05",
-    },
-    "fs01.sales_shared": {
-        "S-1-5-11": "MC-09",
-    },
-}
+_PRINCIPAL_MC = PRINCIPAL_MC
 
 _ALL_OPS = frozenset({"list", "read", "write", "delete", "manage"})
 _WRITE_OPS = frozenset({"list", "read", "write", "delete"})
@@ -525,8 +498,9 @@ def _baseline_rationale(
     denied = [s for s in sessions if s.get("access_denied")]
     if denied:
         return (
-            "null/anon smbmap access denied (0 shares); authenticated inventory is "
-            "it.admin capability, not a violation (A71)"
+            "baseline can assert anonymous READ/WRITE on a catalogued share but could "
+            "not observe any: null/anon smbmap access denied (0 shares, A51); "
+            "authenticated inventory is it.admin capability, not a violation (A71)"
         )
     return "no baseline finding"
 
@@ -688,20 +662,17 @@ def compare_run(
         for finding in assertive
         for mc in finding.get("catalog_ids", []) or []
     }
-    baseline_hits = sorted(set(line_a_ids) & assertive_ids)
-    # A baseline false positive is a claim that is *wrong*: it names a catalogued
-    # MC inside the denominator that SORP did not find, or an issue that is not
-    # catalogued at all. A real finding about an entry outside the access
-    # denominator (MC-07 guest access, MC-08 signing) is neither TP nor FP; it is
-    # reported as a config finding (A25, A71).
+    # Ground truth is the planted-misconfiguration catalog for BOTH tools
+    # (Claude audit #5).  A baseline claim is a true positive when it names a
+    # scored catalogue entry, whether or not SORP also found it; it is a false
+    # positive when it names nothing in the catalogue.  A real finding about an
+    # entry outside the access denominator (MC-07 guest access, MC-08 signing)
+    # is neither TP nor FP; it is reported as a config finding (A25, A71).
+    baseline_hits = sorted(assertive_ids & scored_ids)
     baseline_fp = [
         finding
         for finding in assertive
-        if (
-            set(finding.get("catalog_ids", []) or []) & scored_ids
-            and not (set(finding.get("catalog_ids", []) or []) & set(line_a_ids))
-        )
-        or not (set(finding.get("catalog_ids", []) or []) & set(by_id))
+        if not (set(finding.get("catalog_ids", []) or []) & set(by_id))
     ]
     claims = list(baseline_dict.get("sensitivity_claims", []) or [])
     sensitivity_tp = [
@@ -717,7 +688,10 @@ def compare_run(
 
     baseline_summary = {
         "primary": {
-            "definition": "violations the baseline asserts (A71)",
+            "definition": (
+                "violations the baseline asserts (A71); a claim is a TP if it names a "
+                "scored catalogue entry and an FP if it names none (catalog ground truth)"
+            ),
             "claims": len(assertive),
             "detected": len(baseline_hits),
             "denominator": len(scored_ids),
@@ -758,15 +732,23 @@ def compare_run(
             "phase_elapsed_s": phase_elapsed,
             "resolution_s": 1,
             "per_mc_derivable": False,
+            "observation_count": len(rows),
             "note": (
-                "no verify start/end timestamp is recorded; 393 observations fall in a "
-                "3-second window at 1-second resolution, so per-MC TTF is not derivable (A72)"
+                "no verify start/end timestamp is recorded; "
+                f"{len(rows)} observations fall in a "
+                f"{phase_elapsed if phase_elapsed is not None else 'n/a'}-second window "
+                "at 1-second resolution, so per-MC TTF is not derivable (A72)"
             ),
         },
         "baseline": dict(baseline_timings or baseline_dict.get("timings") or {}),
     }
 
-    generated = generated_at or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    # Deterministic (Claude audit #15): derive from the evidence, never from the
+    # wall clock, so rebuilding comparison.json from the same run is byte-stable.
+    # (meta.json's ended_at is rewritten by every phase, so it is not stable.)
+    generated = generated_at or (
+        timestamps[-1].strftime("%Y-%m-%dT%H:%M:%SZ") if timestamps else "unknown"
+    )
     return {
         "schema_version": "1.0",
         "phase": "5",
@@ -900,7 +882,15 @@ def _evaluate_entry(
                 f"{mc06_note}. lab_topology B.2 requires GG_Sales_Staff inside "
                 "DL_HR_Managers and an ACE naming DL_HR_Managers (A73)"
             ),
-            "baseline_verdict": "not detected",
+            "baseline_verdict": (
+                "detected"
+                if any(
+                    entry.id in (f.get("catalog_ids") or [])
+                    for f in (baseline or {}).get("findings", []) or []
+                    if f.get("asserts_violation")
+                )
+                else "not detected"
+            ),
             "baseline_rationale": "baseline cannot model nested groups",
         }
 

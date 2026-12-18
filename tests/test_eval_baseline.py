@@ -275,3 +275,146 @@ def test_real_capture_smoke() -> None:
     assert capture.enum4linux is not None
     assert capture.enum4linux["signing_required"] is True
     assert capture.enum4linux["elapsed_s"] == pytest.approx(0.9)
+
+
+# --- Claude audit #2: credentials must never be persisted -------------------
+
+
+def test_redact_argv_handles_p_flag() -> None:
+    assert bl._redact_argv(["smbmap", "-H", "h", "-p", "secret", "-d", "DOM"]) == [
+        "smbmap", "-H", "h", "-p", "<redacted>", "-d", "DOM",
+    ]
+
+
+def test_redact_argv_handles_password_long_flag() -> None:
+    assert bl._redact_argv(["-u", "u", "--password", "pw"]) == [
+        "-u", "u", "--password", "<redacted>",
+    ]
+    assert bl._redact_argv(["--password=pw"]) == ["--password=<redacted>"]
+    assert bl._redact_argv(["smbmap", "-psecret"]) == ["smbmap", "-p<redacted>"]
+
+
+def test_redact_argv_leaves_nmap_port_list_alone() -> None:
+    argv = ["nmap", "-sT", "-p", "445,631", "10.0.0.5"]
+    assert bl._redact_argv(argv) == argv
+
+
+def test_password_never_in_baseline_json(tmp_path: Path) -> None:
+    import json
+
+    password = "S3cr3t-Pa55!"
+
+    def fake_runner(argv, **kwargs):  # noqa: ANN001
+        return subprocess.CompletedProcess(argv, 0, stdout="[+] ok\n", stderr="")
+
+    def exploding_runner(argv, **kwargs):  # noqa: ANN001
+        raise subprocess.TimeoutExpired(argv, 1)
+
+    for runner in (fake_runner, exploding_runner):
+        root = tmp_path / runner.__name__
+        _, timings = run_baseline_capture(
+            root,
+            ports=[445],
+            settings=BaselineSettings(),
+            hosts=["10.0.0.5"],
+            credentials={"it.admin": {"username": "it.admin", "password": password}},
+            runner=runner,
+        )
+        capture = bl.BaselineCapture(source="live", directory=str(root), timings=timings)
+        dumped = json.dumps(capture.to_dict())
+        assert password not in dumped
+        assert password not in json.dumps(timings)
+        assert "<redacted>" in dumped
+
+
+# --- Claude audit #1: unauthenticated READ/WRITE on a catalogued share asserts
+
+
+def _policy() -> dict:
+    import yaml
+
+    return yaml.safe_load((ROOT / "config" / "policy.yaml").read_text(encoding="utf-8"))
+
+
+HOSTS = {"10.0.0.5": "fs01"}
+
+SMBMAP_ANON_HR = """SMBMap - Samba Share Enumerator
+[+] IP: 10.0.0.5:445\tName: FS01
+\tDisk\tPermissions\tComment
+\t----\t-----------\t-------
+\tHR_Shared\tREAD ONLY\t
+\tFinance_Shared\tNO ACCESS\t
+\tEngagement\tREAD, WRITE\t
+\tNotInPolicy\tREAD, WRITE\t
+\tIPC$\tREAD ONLY\tRemote IPC
+\tSYSVOL\tREAD ONLY\tLogon server share
+"""
+
+
+def _anon_capture(tmp_path: Path, text: str, name: str = "smbmap-anon.txt") -> Path:
+    root = tmp_path / "cap"
+    root.mkdir()
+    (root / name).write_text(text, encoding="utf-8")
+    return root
+
+
+def test_anonymous_smbmap_read_asserts_mc01(tmp_path: Path) -> None:
+    capture = load_baseline(
+        _anon_capture(tmp_path, SMBMAP_ANON_HR), policy=_policy(), host_by_ip=HOSTS
+    )
+    assertive = [f for f in capture.findings if f.asserts_violation]
+    assert [(f.share, f.catalog_ids) for f in assertive] == [
+        ("HR_Shared", ["MC-01", "MC-06"])
+    ]
+    # NO ACCESS, system shares, shares outside the catalogue never assert.
+    by_share = {f.share: f for f in capture.findings}
+    for name in ("Finance_Shared", "Engagement", "NotInPolicy", "IPC$", "SYSVOL"):
+        assert not by_share[name].asserts_violation
+    # Asserted claims are primary, not sensitivity; unasserted business access stays sensitivity.
+    assert {c["share"] for c in capture.sensitivity_claims} == {"Engagement", "NotInPolicy"}
+
+
+def test_anonymous_smbmap_access_denied_no_assertion(tmp_path: Path) -> None:
+    capture = load_baseline(
+        _anon_capture(tmp_path, SMBMAP_DENIED), policy=_policy(), host_by_ip=HOSTS
+    )
+    assert capture.sessions[0]["access_denied"] is True
+    assert not [f for f in capture.findings if f.asserts_violation]
+
+
+def test_authenticated_admin_inventory_never_asserts(tmp_path: Path) -> None:
+    capture = load_baseline(
+        _anon_capture(tmp_path, SMBMAP_ADMIN, "smbmap-auth-admin.txt"),
+        policy=_policy(),
+        host_by_ip=HOSTS,
+    )
+    assert not [f for f in capture.findings if f.asserts_violation]
+
+
+def test_share_name_on_other_host_is_not_confused(tmp_path: Path) -> None:
+    text = SMBMAP_ANON_HR.replace("10.0.0.5", "10.0.0.9")
+    capture = load_baseline(
+        _anon_capture(tmp_path, text),
+        policy=_policy(),
+        host_by_ip={"10.0.0.9": "lnx01"},
+    )
+    # HR_Shared does not exist on lnx01 -> no catalogue mapping -> no assertion.
+    assert not [f for f in capture.findings if f.asserts_violation]
+
+
+def test_shallowest_resource_wins_for_shared_share_name() -> None:
+    catalog = bl.build_share_catalog(_policy())
+    assert catalog["fs01"]["sales_shared"] == ["MC-09"]  # not sales_q4 (MC-03)
+    assert "engagement" not in catalog["fs01"]  # clean control never maps
+
+
+def test_real_capture_asserts_nothing_on_share_listings() -> None:
+    if not REAL_CAPTURE.exists():
+        pytest.skip("real capture not present")
+    capture = load_baseline(REAL_CAPTURE, policy=_policy(), host_by_ip=HOSTS)
+    smbmap_assertive = [
+        f for f in capture.findings if f.tool == "smbmap" and f.asserts_violation
+    ]
+    assert smbmap_assertive == []
+    anon = [s for s in capture.sessions if s["profile"] in {"anon", "noauth"}]
+    assert anon and all(s["access_denied"] and not s["shares"] for s in anon)

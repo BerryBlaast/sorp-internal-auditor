@@ -508,3 +508,106 @@ def test_eval_cli_requires_kill_switch_for_live_capture(tmp_path: Path, monkeypa
     )
 
     assert rc == 1
+
+
+# --- Claude audit #6 / #15 ---------------------------------------------------
+
+
+def _compare_no_clock(n: int) -> dict:
+    from sorp.eval.compare import compare_run
+
+    observations = [
+        _obs(
+            f"o{i}", "alice", "fs01.public", "read", "allow",
+            timestamp=f"2026-01-01T00:00:0{i % 5}Z",
+        )
+        for i in range(n)
+    ]
+    return compare_run(
+        catalog=[_entry("MC-05", "fs01.public")],
+        clause=CLAUSE,
+        policy=POLICY,
+        permissions=[],
+        observations=observations,
+        run_id="test-run",
+        lab_id="SORP-LAB-TEST",
+    )
+
+
+def test_timing_note_uses_actual_counts() -> None:
+    result = _compare_no_clock(7)
+    sorp = result["timing"]["sorp"]
+    assert sorp["observation_count"] == 7
+    assert "7 observations" in sorp["note"]
+    assert "4-second window" in sorp["note"]
+    assert "393" not in sorp["note"]
+    assert "3-second" not in sorp["note"]
+
+
+def test_comparison_json_deterministic_across_rebuilds() -> None:
+    first = json.dumps(_compare_no_clock(7), sort_keys=True)
+    second = json.dumps(_compare_no_clock(7), sort_keys=True)
+    assert first == second
+    assert _compare_no_clock(7)["generated_at"] == "2026-01-01T00:00:04Z"
+
+
+# --- Claude audit #5: catalog is the ground truth for the baseline too -------
+
+
+def _bl(catalog_ids: list[str]) -> dict:
+    return {
+        "findings": [
+            {
+                "id": "BL-01",
+                "tool": "smbmap",
+                "kind": "share_access",
+                "catalog_ids": catalog_ids,
+                "asserts_violation": True,
+            }
+        ],
+        "sessions": [],
+    }
+
+
+def test_baseline_claim_on_cataloged_mc_is_tp() -> None:
+    # SORP's Line A scored 0 for MC-01 (only a read, which policy grants), but the
+    # baseline asserted it and MC-01 is catalogued: baseline TP, not an FP.
+    result = _compare(
+        entries=[_entry("MC-01", "fs01.hr_shared")],
+        observations=[_obs("o1", "hr.user", "fs01.hr_shared", "read", "deny")],
+        baseline=_bl(["MC-01"]),
+    )
+    assert result["sorp"]["line_a"]["detected"] == 0
+    primary = result["baseline"]["primary"]
+    assert primary["detected"] == 1
+    assert primary["detected_mcs"] == ["MC-01"]
+    assert primary["false_positives"] == []
+
+
+def test_baseline_claim_on_non_cataloged_resource_is_fp() -> None:
+    for ids in (["MC-99"], []):
+        result = _compare(
+            entries=[_entry("MC-05", "fs01.public")],
+            observations=[_obs("o1", "alice", "fs01.public", "write", "allow")],
+            baseline=_bl(ids),
+        )
+        primary = result["baseline"]["primary"]
+        assert primary["detected"] == 0
+        assert len(primary["false_positives"]) == 1
+
+
+def test_baseline_tp_is_independent_of_sorp_detection() -> None:
+    # Same baseline claim, SORP detects in one run and not in the other: same TP.
+    detected = _compare(
+        entries=[_entry("MC-05", "fs01.public")],
+        observations=[_obs("o1", "alice", "fs01.public", "write", "allow")],
+        baseline=_bl(["MC-05"]),
+    )
+    missed = _compare(
+        entries=[_entry("MC-05", "fs01.public")],
+        observations=[_obs("o1", "alice", "fs01.public", "write", "deny")],
+        baseline=_bl(["MC-05"]),
+    )
+    assert detected["baseline"]["primary"]["detected"] == 1
+    assert missed["baseline"]["primary"]["detected"] == 1
+    assert missed["sorp"]["line_a"]["detected"] == 0

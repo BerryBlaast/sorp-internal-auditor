@@ -190,11 +190,12 @@ Speaker notes:
   transport. The operator runs the generated PowerShell locally on `fs01` with
   snapshots and rollback available (A82, A86; `docs/remediation_template.md` §3, §6)."
 - "Live Phase 7 verification needs `fs01` reachable: `remediate-mc06-rebuild.ps1`
-  restores the documented B.2 state so MC-06 is the 8th finding, then
-  `remediation.ps1` is applied and fresh before/after/idempotent passes are run
+  restores the documented B.2 state so MC-06 can become an 8th finding (it was not
+  exercised in the captured pass), then `remediation.ps1` is applied and fresh before/after/idempotent passes are run
   (A73, A84, A89)."
 - "The captured real result is 7 findings → 0, idempotent re-apply all `[skip]`,
-  clean control 0, Line A 0/8, Line B 0/8, FP 0, allow 84→48, deny 84→120, and
+  clean control 0, Line A 0 and Line B 0 (0/7 verified-cleared; MC-06 not evaluable
+  per A73), FP 0, allow 84→48, deny 84→120, and
   `success: true` (A93; `runs/20261213T045429047861Z-p7/remediate/diff.json`)."
 - "The three operator bugs found on real `fs01` were fixed and recorded: A90
   orphan-SID removal via .NET ACL API, A91 quote-escaped headings, A92

@@ -55,6 +55,39 @@ _DOMAIN_RE = re.compile(r"Long domain name is:\s*(\S+)", re.IGNORECASE)
 _ADMIN_SHARES = frozenset({"ADMIN$", "C$", "IPC$", "NETLOGON", "SYSVOL"})
 
 
+_SECRET_FLAGS = frozenset({"-p", "--password", "--pass"})
+
+
+def _redact_argv(argv: Sequence[str]) -> list[str]:
+    """Return a copy of ``argv`` that is safe to persist in artifacts.
+
+    The value following ``-p`` / ``--password`` is replaced with
+    ``<redacted>``; ``--password=value`` and attached ``-pvalue`` forms are
+    handled too.  Only the *stored* copy is redacted; the real subprocess call
+    still receives the original argv.
+    """
+    items = [str(item) for item in argv]
+    # nmap's ``-p`` is a port list, not a password; nothing secret is passed.
+    if items and Path(items[0]).name.lower().startswith("nmap"):
+        return items
+    redacted: list[str] = []
+    hide_next = False
+    for arg in items:
+        if hide_next:
+            redacted.append("<redacted>")
+            hide_next = False
+        elif arg in _SECRET_FLAGS:
+            redacted.append(arg)
+            hide_next = True
+        elif arg.startswith("--password=") or arg.startswith("--pass="):
+            redacted.append(arg.split("=", 1)[0] + "=<redacted>")
+        elif arg.startswith("-p") and len(arg) > 2 and not arg.startswith("--"):
+            redacted.append("-p<redacted>")
+        else:
+            redacted.append(arg)
+    return redacted
+
+
 def _clean(text: str) -> str:
     return _ANSI_RE.sub("", text).replace("\r", "\n")
 
@@ -325,10 +358,59 @@ def parse_enum4linux(text: str) -> dict[str, Any]:
 # Findings
 # ---------------------------------------------------------------------------
 
+#: smbmap profiles that carry no credential.  A READ/WRITE seen by one of these
+#: on a catalogued business share *is* a violation claim (Claude audit #1).
+_UNAUTH_PROFILES = frozenset({"anon", "noauth"})
+
+
+def build_share_catalog(policy: Mapping[str, Any] | None) -> dict[str, dict[str, list[str]]]:
+    """Map ``host id -> lower-cased share name -> catalog ids`` from the policy.
+
+    Only SMB file shares that carry a non-empty ``catalog_ids`` list qualify (the
+    clean control, printers and services do not).  When several resources sit
+    on one share (``Sales_Shared`` root vs ``Sales\\Q4``) the shallowest path is
+    the share-level resource, because smbmap reports share-level permissions.
+    """
+    best: dict[tuple[str, str], tuple[int, list[str]]] = {}
+    for resource in (policy or {}).get("resources", []) or []:
+        if not isinstance(resource, Mapping) or resource.get("kind") != "smb_share":
+            continue
+        catalog_ids = [str(mc) for mc in resource.get("catalog_ids", []) or []]
+        share = str(resource.get("share") or "").lower()
+        host = str(resource.get("host") or "")
+        if not catalog_ids or not share or share in {s.lower() for s in _ADMIN_SHARES}:
+            continue
+        depth = len(re.split(r"[\\/]+", str(resource.get("path") or "").strip("\\/")))
+        key = (host, share)
+        if key not in best or depth < best[key][0]:
+            best[key] = (depth, sorted(catalog_ids))
+    catalog: dict[str, dict[str, list[str]]] = {}
+    for (host, share), (_, ids) in best.items():
+        catalog.setdefault(host, {})[share] = ids
+    return catalog
+
+
+def _catalog_ids_for_share(
+    share_catalog: Mapping[str, Mapping[str, Sequence[str]]],
+    host_by_ip: Mapping[str, str],
+    session_host: str,
+    share: str,
+) -> list[str]:
+    """Catalog ids for a share seen on ``session_host``; ``[]`` when unknown/ambiguous."""
+    key = share.lower()
+    host_id = host_by_ip.get(session_host, "")
+    if host_id:
+        return list(share_catalog.get(host_id, {}).get(key, []))
+    matches = [ids for per_host in share_catalog.values() for name, ids in per_host.items() if name == key]
+    return list(matches[0]) if len(matches) == 1 else []
+
 
 def _derive_findings(
     sessions: Sequence[Mapping[str, Any]],
     enum: Mapping[str, Any] | None,
+    *,
+    share_catalog: Mapping[str, Mapping[str, Sequence[str]]] | None = None,
+    host_by_ip: Mapping[str, str] | None = None,
 ) -> tuple[list[BaselineFinding], list[dict[str, Any]], list[str]]:
     findings: list[BaselineFinding] = []
     sensitivity: list[dict[str, Any]] = []
@@ -338,10 +420,24 @@ def _derive_findings(
         return f"BL-{len(findings) + 1:02d}"
 
     for session in sessions:
+        unauthenticated = session.get("profile") in _UNAUTH_PROFILES
         for share in session.get("shares", []) or []:
             permissions = str(share.get("permissions") or "")
-            is_business = str(share.get("share") or "") not in _ADMIN_SHARES
-            if is_business and re.search(r"READ|WRITE", permissions, re.IGNORECASE):
+            share_name = str(share.get("share") or "")
+            has_access = bool(re.search(r"READ|WRITE", permissions, re.IGNORECASE))
+            is_business = share_name not in _ADMIN_SHARES
+            # Claude audit #1: an unauthenticated session that can READ/WRITE a
+            # catalogued business share is an asserted violation.  "NO ACCESS",
+            # system shares and shares outside the catalogue never assert.
+            asserted_ids: list[str] = []
+            if unauthenticated and has_access and is_business and share_catalog:
+                asserted_ids = _catalog_ids_for_share(
+                    share_catalog,
+                    host_by_ip or {},
+                    str(session.get("host") or ""),
+                    share_name,
+                )
+            if is_business and has_access and not asserted_ids:
                 sensitivity.append(
                     {
                         "share": share.get("share", ""),
@@ -351,23 +447,28 @@ def _derive_findings(
                         "catalog_ids": [],
                     }
                 )
+            if asserted_ids:
+                note = (
+                    "unauthenticated session can access a catalogued share: "
+                    "asserted violation (Claude audit #1)"
+                )
+            elif session.get("profile") == "auth-admin":
+                note = "authenticated admin capability, not a violation claim (A71)"
+            else:
+                note = "share listing, not a violation claim"
             findings.append(
                 BaselineFinding(
                     id=next_id(),
                     tool="smbmap",
                     kind="share_access",
                     host=str(session.get("host") or ""),
-                    share=str(share.get("share") or ""),
+                    share=share_name,
                     subject=str(session.get("subject") or ""),
                     access=permissions,
-                    catalog_ids=[],
-                    asserts_violation=False,
-                    evidence=f"{session.get('file', '')}: {share.get('share', '')}",
-                    note=(
-                        "authenticated admin capability, not a violation claim (A71)"
-                        if session.get("profile") == "auth-admin"
-                        else "share listing, not a violation claim"
-                    ),
+                    catalog_ids=list(asserted_ids),
+                    asserts_violation=bool(asserted_ids),
+                    evidence=f"{session.get('file', '')}: {share_name}",
+                    note=note,
                 )
             )
 
@@ -418,6 +519,8 @@ def load_baseline(
     *,
     source: str = "captured",
     timings: Mapping[str, Any] | None = None,
+    policy: Mapping[str, Any] | None = None,
+    host_by_ip: Mapping[str, str] | None = None,
 ) -> BaselineCapture:
     """Read a baseline capture directory (mode ``--baseline-dir``)."""
     root = Path(directory)
@@ -492,7 +595,12 @@ def load_baseline(
         raise BaselineError(f"no baseline output found under {root}")
 
     capture.timings = merged_timings
-    findings, sensitivity, drift = _derive_findings(capture.sessions, capture.enum4linux)
+    findings, sensitivity, drift = _derive_findings(
+        capture.sessions,
+        capture.enum4linux,
+        share_catalog=build_share_catalog(policy),
+        host_by_ip=host_by_ip,
+    )
     capture.findings = findings
     capture.sensitivity_claims = sensitivity
     capture.catalog_drift = drift
@@ -544,7 +652,7 @@ def run_baseline_capture(
                 "ended_at": now(),
                 "elapsed_s": None,
                 "error": f"tool not found: {exc}",
-                "argv": argv,
+                "argv": _redact_argv(argv),
             }
             return
         except subprocess.TimeoutExpired:
@@ -553,7 +661,7 @@ def run_baseline_capture(
                 "ended_at": now(),
                 "elapsed_s": None,
                 "error": f"timeout after {config.timeout_s}s",
-                "argv": argv,
+                "argv": _redact_argv(argv),
             }
             return
         ended = now()
@@ -567,7 +675,7 @@ def run_baseline_capture(
             "ended_at": ended,
             "elapsed_s": _seconds_between(started, ended),
             "returncode": result.returncode,
-            "argv": argv,
+            "argv": _redact_argv(argv),
         }
 
     nmap_argv = [
