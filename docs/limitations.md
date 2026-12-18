@@ -11,6 +11,7 @@ A1–A94 register.
 | A39 | Printer queue ACLs cannot be read with impacket 0.13.1 (`rprn` exposes `hRpcOpenPrinter` but no structured `hRpcGetPrinter`), so MC-10 is an explicit evidence gap rather than a pass or fail. | Platform | Open | Record `acl_status="unavailable"` and keep MC-10 `not_verifiable`; future work is a newer impacket build or a read-only spooler security-descriptor reader. |
 | A48 | `lnx01` Samba/POSIX ACL evidence has not been captured from the real host, so every `lnx01.*` verification row is `not_verifiable` with reason `deferred_a48`. | Platform | Open | Keep `lnx01` rows in the matrix but outside the rate; future work is a real `lnx01` Samba/CUPS capture and calibration diff before enabling those rows. |
 | A51 | MC-07 is a configuration-state finding (guest enabled / `RestrictNullSessAccess=0`), not an access-probe finding, because Windows Server 2022 blocks anonymous SMB2/3 tree connects by default. | Platform | Accepted (documented Windows behaviour) | Detect via configuration-state queries and report MC-07 outside the access denominator; do not treat the missing tree connect as a false negative. |
+| A51-baseline | The baseline's 0/8 result depends on Windows Server 2022's default of blocking anonymous SMB2/3 tree connects even with `RestrictAnonymous=0`. The baseline can assert anonymous READ/WRITE on catalogued shares, but on this lab it never observes such a claim because the platform blocks the session. On a platform without that default, the baseline would likely score higher. | Platform | Accepted (documented Windows behaviour; result is observation-based) | Report 0/8 as "capable but blocked" (A71, A51); a lab with null sessions permitted would be needed to measure the baseline's upper bound. |
 | A90 | Phase 7 `icacls /remove:g` failed on orphan SIDs (exit 1332), so NTFS ACE removal was hardened to use the .NET ACL API with SID comparison, `[skip]` checks, aggregate error handling and Clixml rollback. | Platform | Fixed (hardening in place) | Generated scripts now use `Remove-SorpNtfsAce` / `Set-Acl` and `Test-SorpNtfsAce`; keep the `*SID` grant form and Clixml snapshot fallback for future bundles. |
 | A67 | `BUILTIN\Users` (`S-1-5-32-545`) is auto-applied to every authenticated policy subject because real AD applies it at SID filtering rather than exposing an `objectSid` membership edge. | Design | Accepted (verified against real `fs01` ACLs) | Keep the auto-application visible in the reason chain (`well_known_universal`); revisit only if the identity-enumeration model changes. |
 | A70 | Detection is access-based, not `match`-based: Line A counts observed `allow` outside policy and Line B adds masked ACL over-grants; `match == false` is only a calculator-vs-verifier consistency metric. | Design | Accepted (frozen evaluation rule) | Report Line A and Line B separately, label identity-caused hits and expose `fault_verified`; future work can improve principal attribution without changing the access-based rule. |
@@ -28,13 +29,13 @@ A1–A94 register.
 
 | Category | Entries | Count |
 |---|---|---:|
-| Platform | A39, A48, A51, A90 | 4 |
+| Platform | A39, A48, A51, A51-baseline, A90 | 5 |
 | Design | A67, A70, A81, A94 | 4 |
 | Measurement | A72, A73, A75 | 3 |
 | Fixed | A91, A92 | 2 |
 | Deferred | A80 | 1 |
 | Landing | A93 | 1 |
-| **Total curated entries** | | **15** |
+| **Total curated entries** | | **16** |
 
 For the complete assumption and decision record — including the historical numbering
 gaps and every gate decision — see [`docs/assumptions.md`](assumptions.md), the full

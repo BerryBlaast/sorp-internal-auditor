@@ -149,16 +149,24 @@ and never false negatives (A25).
 
 ### 4.3 Baseline scoring (A71)
 
-The baseline is scored only on **violations it asserts**:
+The baseline is scored only on **violations it asserts**, and it can assert: an
+anonymous or null-session `smbmap` row with READ or WRITE on a catalogued policy share
+(system shares, "NO ACCESS" rows, shares outside the catalogue and the clean control
+excluded) is a violation claim mapped to that share's `catalog_ids`. Baseline TP/FP
+use the planted-misconfiguration catalog as ground truth, the same as SORP (A71).
 
-- anonymous and null-session `smbmap` runs see zero shares ("Access denied");
+- anonymous and null-session `smbmap` runs see zero shares ("Access denied"), so the
+  assertion rule fires zero times on the real capture: Windows Server 2022 blocks
+  anonymous SMB2/3 tree connects (A51);
 - `enum4linux-ng` observes guest/null-session authentication (a real finding for
   MC-07, which is outside the access denominator) and reports signing `required`
   (MC-08 not reproduced, A75);
 - the authenticated `it.admin` inventory shows 11 shares as READ,WRITE. That is admin
   capability, not a claim that a low-privilege subject is over-granted.
 
-Primary baseline: **0/8 detected, 0 false positives**. The inventory is also reported
+Primary baseline: **0/8 detected, 0 false positives**. The baseline was capable of
+asserting but could not observe (A51), so 0/8 is a real observation-based result, not
+a construction artifact. The inventory is also reported
 as a labelled sensitivity line (6 business shares; 0 TP / 6 FP) to show what an
 operator would get if they claimed every readable share as a finding.
 
