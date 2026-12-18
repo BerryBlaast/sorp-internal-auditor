@@ -32,6 +32,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
+from sorp._constants import PRINCIPAL_MC
 from sorp.perms.calculator import ops_for_mask
 
 #: Entries excluded from the access denominator by Phase 0 (A25).
@@ -56,35 +57,7 @@ IGNORED_PRINCIPALS = frozenset(
 #: Which ACL principal evidences which catalogue entry when one policy
 #: resource carries more than one MC (hr_shared: MC-01/MC-06; it_admin:
 #: MC-04/MC-16).  Suffixes match the real domain SID.
-_PRINCIPAL_MC: dict[str, dict[str, str]] = {
-    "fs01.hr_shared": {
-        "S-1-1-0": "MC-01",
-        # The real share ACL also grants Authenticated Users Change; it is part
-        # of the same share-level over-grant MC-01 catalogues.
-        "S-1-5-11": "MC-01",
-        "-1107": "MC-06",
-    },
-    "fs01.printer_hr": {
-        "S-1-1-0": "MC-10",
-    },
-    "fs01.finance_shared": {
-        "S-1-5-11": "MC-02",
-    },
-    "fs01.sales_q4": {
-        "-1106": "MC-03",
-        "S-1-5-11": "MC-03",
-    },
-    "fs01.it_admin": {
-        "S-1-5-11": "MC-16",
-        "-1116": "MC-04",
-    },
-    "fs01.public": {
-        "S-1-1-0": "MC-05",
-    },
-    "fs01.sales_shared": {
-        "S-1-5-11": "MC-09",
-    },
-}
+_PRINCIPAL_MC = PRINCIPAL_MC
 
 _ALL_OPS = frozenset({"list", "read", "write", "delete", "manage"})
 _WRITE_OPS = frozenset({"list", "read", "write", "delete"})

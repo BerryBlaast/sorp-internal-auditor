@@ -339,3 +339,16 @@ def test_missing_artifacts_raise_clear_error(tmp_path: Path) -> None:
 
     with pytest.raises(RemediateError):
         evaluate_run(tmp_path / "missing", POLICY)
+
+
+# --- Claude audit #9: one shared principal -> MC map ------------------------
+
+
+def test_principal_mc_maps_identical() -> None:
+    from sorp._constants import PRINCIPAL_MC as shared
+    from sorp.eval.compare import _PRINCIPAL_MC as eval_map
+    from sorp.remediate.verify import PRINCIPAL_MC as remediate_map
+
+    assert eval_map is shared
+    assert remediate_map is shared
+    assert shared["fs01.it_admin"] == {"S-1-5-11": "MC-16", "-1116": "MC-04"}

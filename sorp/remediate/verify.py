@@ -18,6 +18,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
+from sorp._constants import PRINCIPAL_MC
 from sorp.perms.calculator import ops_for_mask
 from sorp.remediate.generator import EVALUABLE_AFTER_REBUILD, RemediateError
 
@@ -32,35 +33,6 @@ IGNORED_PRINCIPALS = frozenset(
     }
 )
 
-#: Mirror of the Phase 5 A70 principal -> catalog entry map.  Kept local so
-#: Phase 7 does not depend on the Phase 5 comparison module.
-PRINCIPAL_MC: dict[str, dict[str, str]] = {
-    "fs01.hr_shared": {
-        "S-1-1-0": "MC-01",
-        "S-1-5-11": "MC-01",
-        "-1107": "MC-06",
-    },
-    "fs01.printer_hr": {
-        "S-1-1-0": "MC-10",
-    },
-    "fs01.finance_shared": {
-        "S-1-5-11": "MC-02",
-    },
-    "fs01.sales_q4": {
-        "-1106": "MC-03",
-        "S-1-5-11": "MC-03",
-    },
-    "fs01.it_admin": {
-        "S-1-5-11": "MC-16",
-        "-1116": "MC-04",
-    },
-    "fs01.public": {
-        "S-1-1-0": "MC-05",
-    },
-    "fs01.sales_shared": {
-        "S-1-5-11": "MC-09",
-    },
-}
 
 _ALL_OPS = frozenset({"list", "read", "write", "delete", "manage"})
 _WRITE_OPS = frozenset({"list", "read", "write", "delete"})
