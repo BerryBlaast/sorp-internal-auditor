@@ -4,7 +4,7 @@ This is the curated limitations view for the final report and viva. It covers th
 limitations that affect interpretation of the results, the known platform gaps, and
 the issues that were found and closed during delivery. It is deliberately shorter than
 the full decision log: see [`docs/assumptions.md`](assumptions.md) for the complete
-A1–A93 register (extended with A94 in Phase 8).
+A1–A94 register.
 
 | ID | One-line description | Category | Status | Workaround or future work |
 |---|---|---|---|---|
@@ -15,6 +15,7 @@ A1–A93 register (extended with A94 in Phase 8).
 | A67 | `BUILTIN\Users` (`S-1-5-32-545`) is auto-applied to every authenticated policy subject because real AD applies it at SID filtering rather than exposing an `objectSid` membership edge. | Design | Accepted (verified against real `fs01` ACLs) | Keep the auto-application visible in the reason chain (`well_known_universal`); revisit only if the identity-enumeration model changes. |
 | A70 | Detection is access-based, not `match`-based: Line A counts observed `allow` outside policy and Line B adds masked ACL over-grants; `match == false` is only a calculator-vs-verifier consistency metric. | Design | Accepted (frozen evaluation rule) | Report Line A and Line B separately, label identity-caused hits and expose `fault_verified`; future work can improve principal attribution without changing the access-based rule. |
 | A81 | Catalog severity band and CVSS 3.1 base score answer different questions and intentionally diverge (for example MC-02 is catalog Critical but CVSS 3.1 masked-latent 3.1; MC-04 is Medium but CVSS 8.1). | Design | Accepted (documentation-only exception) | Show both views side by side on every card and explain the distinction in `docs/severity_model.md` §5.5; do not reconcile them without a rubric change. |
+| A94 | `report --open` is an opt-in convenience that calls `webbrowser.open` on the generated `report.html`; off by default, no change to the offline report path or the kill-switch posture. | Design | Accepted (opt-in UX, covered by one CLI regression test) | None required; keep it off by default so report generation stays a pure artifact read. |
 | A72 | Time-to-find is phase-level only in this artifact set because per-observation start/end timestamps are absent; per-MC TTF is marked "not derivable". | Measurement | Open | State the phase-level values and their granularity rather than fabricating per-MC numbers; future runs use `eval --run-baseline` per-tool timestamps and richer observation timing. |
 | A73 | MC-06 was not evaluable in the Phase 5 lab build because the real AD group direction and HR ACE contradicted the documented B.2 build (`hr.user` was in `GG_Sales_Staff`, no `DL_HR_Managers` ACE on `HR_Shared`). | Measurement | Open — pre-step documented, not exercised in the verified pass (A93) | `remediate-mc06-rebuild.ps1` is the documented pre-step that would make MC-06 an 8th finding; it was not run in the verified 7→0 pass; future rebuilds must verify the documented B.2 state before scoring. |
 | A75 | MC-08 is a hardening drift, not a detection: real `fs01` requires SMB signing while the catalog documents "enabled but not required", so SORP reports "not reproduced". | Measurement | Accepted (hardening row outside denominator) | Keep MC-08 as a standalone hardening row outside the 15-entry access denominator and record the real signing state; re-catalog only if the lab baseline changes. |
@@ -28,16 +29,16 @@ A1–A93 register (extended with A94 in Phase 8).
 | Category | Entries | Count |
 |---|---|---:|
 | Platform | A39, A48, A51, A90 | 4 |
-| Design | A67, A70, A81 | 3 |
+| Design | A67, A70, A81, A94 | 4 |
 | Measurement | A72, A73, A75 | 3 |
 | Fixed | A91, A92 | 2 |
 | Deferred | A80 | 1 |
 | Landing | A93 | 1 |
-| **Total curated entries** | | **14** |
+| **Total curated entries** | | **15** |
 
 For the complete assumption and decision record — including the historical numbering
 gaps and every gate decision — see [`docs/assumptions.md`](assumptions.md), the full
-A1–A93 register (extended with A94 for the Phase 8 `report --open` flag).
+A1–A94 register (A94 is the Phase 8 `report --open` flag).
 
 ## MC-06 in the verified remediation pass
 
