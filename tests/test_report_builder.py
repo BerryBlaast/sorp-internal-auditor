@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+import main as sorp_main
 from main import main
 from sorp.config import load_policy
 from sorp.report import (
@@ -555,6 +556,32 @@ def test_report_cli_runs_offline_and_reports_summary(
     assert (run_dir / "report" / "report.json").exists()
     assert (run_dir / "report" / "report.html").exists()
     assert not (run_dir / "report" / "report.pdf").exists()
+
+
+def test_report_open_flag_opens_html_only_when_requested(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run_dir = _write_run(tmp_path)
+    monkeypatch.chdir(ROOT)
+    monkeypatch.delenv("SORP_KILL_SWITCH", raising=False)
+    opened: list[str] = []
+    monkeypatch.setattr(
+        sorp_main.webbrowser, "open", lambda url: opened.append(url) or True
+    )
+    base = [
+        "--ini",
+        "config/lab.ini",
+        "report",
+        "--run-dir",
+        str(run_dir),
+        "--catalog",
+        "docs/misconfig_catalog.md",
+    ]
+    assert main(base) == 0
+    assert opened == []
+    capsys.readouterr()
+    assert main([*base, "--open"]) == 0
+    assert opened == [(run_dir / "report" / "report.html").resolve().as_uri()]
 
 
 def test_observation_dedupe_keeps_latest_by_obs_id() -> None:
