@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
+import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -558,3 +562,62 @@ def test_grant_with_sid_also_uses_star(tmp_path: Path) -> None:
     )[0]
     assert '$target = if ($Sid) { "*$Sid" } else { $Identity }' in grant_body
     assert "& icacls $Path /grant \"${target}:${Rights}\"" in grant_body
+
+
+_PS_VAR_COLON_RE = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*):(?!:)")
+_PS_ALLOWED_SCOPES = {
+    "env",
+    "script",
+    "global",
+    "local",
+    "private",
+    "using",
+    "variable",
+    "function",
+}
+
+
+def _bad_ps_var_colon_refs(text: str) -> list[str]:
+    return [
+        match.group(0)
+        for match in _PS_VAR_COLON_RE.finditer(text)
+        if match.group(1).lower() not in _PS_ALLOWED_SCOPES
+    ]
+
+
+def test_no_var_colon_without_braces(tmp_path: Path) -> None:
+    out, _ = _generate(tmp_path)
+    ps1_paths = [
+        out / "remediation.ps1",
+        out / "remediation-rollback.ps1",
+        out / REBUILD_SCRIPT_NAME,
+        REPO_ROOT / "scripts" / REBUILD_SCRIPT_NAME,
+    ]
+    for path in ps1_paths:
+        bad = _bad_ps_var_colon_refs(path.read_text(encoding="utf-8"))
+        assert not bad, f"{path} has undelimited $var: references: {bad}"
+
+
+@pytest.mark.skipif(
+    shutil.which("pwsh") is None, reason="pwsh not available to validate PowerShell parse"
+)
+def test_generated_ps1_parses_without_executing(tmp_path: Path) -> None:
+    out, _ = _generate(tmp_path)
+    pwsh = shutil.which("pwsh")
+    assert pwsh is not None
+    parse_command = (
+        "$content = Get-Content -Raw -LiteralPath $env:SORP_PS1_UNDER_TEST; "
+        "[void][scriptblock]::Create($content); 'PARSE OK'"
+    )
+    for name in ("remediation.ps1", "remediation-rollback.ps1", REBUILD_SCRIPT_NAME):
+        env = dict(os.environ)
+        env["SORP_PS1_UNDER_TEST"] = str(out / name)
+        result = subprocess.run(
+            [pwsh, "-NoProfile", "-NonInteractive", "-Command", parse_command],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=60,
+        )
+        assert result.returncode == 0, f"{name}: {result.stderr}"
+        assert "PARSE OK" in result.stdout, name

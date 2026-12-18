@@ -811,7 +811,7 @@ function Remove-SorpNtfsAce {
         try {
             $targetSid = (New-Object System.Security.Principal.NTAccount($Identity)).Translate([System.Security.Principal.SecurityIdentifier])
         } catch {
-            throw "Cannot resolve identity '$Identity' to a SID on $Path: $($_.Exception.Message)"
+            throw "Cannot resolve identity '$Identity' to a SID on ${Path}: $($_.Exception.Message)"
         }
     } else {
         throw "No identity or SID supplied for ACE removal on $Path"
