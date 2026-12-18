@@ -19,18 +19,23 @@ normal enumerate → perms → verify pipeline to prove the result.
 - [ ] **STEP 1 — RUN `remediate-mc06-rebuild.ps1` on fs01.** This restores the
       documented B.2 misconfiguration (`GG_Sales_Staff` inside
       `DL_HR_Managers`, plus the `DL_HR_Managers` ACE on `HR_Shared`) and
-      creates MC-06 as the 8th finding. Do not skip this step.
+      creates MC-06 as an 8th finding. Optional: this step was **not exercised in
+      the verified pass** (A73, A93), which cleared 7 findings; skip it and expect
+      7 findings below.
 - [ ] **STEP 2 — Before-pass.** Run a fresh discover → enumerate → perms →
       verify pass into a new run directory (`runs/<p7>-before/`; run `eval` and
       `report` on that run if you want the human-readable finding list). It must
-      report **8 findings** (the 7 original findings plus MC-06).
+      report **8 findings** (the 7 original findings plus MC-06) if STEP 1 was run,
+      or **7 findings** if it was not (the verified pass).
 - [ ] **STEP 3 — Apply `remediation.ps1` on fs01.** All 8 entries should log
       `[ok]` or `[skip]`; a failure is logged `[error]` and the script still
       attempts the remaining findings, then throws an aggregate error at the
       end unless `-ContinueOnError` is supplied.
 - [ ] **STEP 4 — After-pass.** Run a fresh pipeline pass (plus `eval`/`report`
       if desired) into `runs/<p7>-after/`. It must report **0 findings across
-      all 8 evaluable entries**.
+      evaluable entries**. The verified pass is 0/7 verified-cleared with MC-06 not
+      evaluable per A73; 0/8 is only claimable if STEP 1 was run and MC-06 was a
+      finding in the before-pass.
 - [ ] **STEP 5 — Re-apply `remediation.ps1` on fs01.** This is the idempotency
       check: every operation must log `[skip]` and the script must finish clean.
 - [ ] **STEP 6 — Idempotent-pass.** Run a fresh pipeline pass (plus
@@ -155,7 +160,8 @@ Add-ADGroupMember -Identity DL_HR_Managers -Members GG_Sales_Staff
 icacls "C:\Shares\HR" /grant "CORP\DL_HR_Managers:(OI)(CI)M"
 ```
 
-After this pre-step MC-06 is the 8th confirmed finding in the before-pass.
+After this pre-step MC-06 would be an 8th confirmed finding in the before-pass
+(not exercised in the verified pass, A73/A93).
 `remediation.ps1` then performs the actual MC-06 remediation (removing
 `GG_Sales_Staff` from `DL_HR_Managers`) as part of the same apply run. The
 rebuild is a pre-step, not the remediation target itself.
@@ -196,8 +202,10 @@ Rollback refuses to run if no `snapshot.json` exists.
    and the script should finish clean.
 7. Run a fresh SORP pass into `runs/<p7>-idempotent/`.
 8. Run `python main.py remediate diff --before-run ... --after-run ...
-   --idempotent-run ...`. Success requires 0 findings across all 8 evaluable
-   entries after rebuild (0/8, not 0/7), `after` and `idempotent` both at
+   --idempotent-run ...`. Success requires 0 findings across the evaluable
+   entries that were findings before (0/8 only if the MC-06 rebuild was run and
+   MC-06 was a before-pass finding; the verified pass is 0/7, MC-06 not evaluable
+   per A73), `after` and `idempotent` both at
    `line_a_count == 0`, `line_b_count == 0`, and `success: true` in
    `diff.json` / `manifest.json`.
 

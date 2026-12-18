@@ -34,7 +34,10 @@ using detection rate, false-positive rate and time-to-find
 (`docs/experiment.md` opening; `docs/evaluation_matrix.md`). On the real
 `SORP-LAB-2026` run, SORP reports 5/8 Line A access violations and 7/8 Line B
 latent over-grants, with 0 false positives on the clean control; the primary
-baseline is 0/8 with 0 false positives (`docs/evaluation_matrix.md` Headline;
+baseline is 0/8 with 0 false positives. The baseline is capable of asserting
+anonymous READ/WRITE on catalogued shares; it scores 0/8 because Windows Server 2022
+blocks anonymous access (A51), not because it cannot make claims
+(`docs/evaluation_matrix.md` Headline;
 `runs/20261213T045429047861Z/eval/comparison.json`; A70, A71).
 
 ### Q4. What is inside and outside the lab-only, no-exploitation boundary?
@@ -99,7 +102,13 @@ The baseline tools enumerate what an anonymous, null-session or authenticated ad
 session can list: in the real capture the anonymous/null `smbmap` runs see zero
 shares ("Access denied"), while the authenticated `it.admin` inventory sees 11
 shares as READ,WRITE — that is admin capability, not a violation claim (A71,
-`docs/experiment.md` §3.1, §4.3; `runs/sorp-baseline-20261213/`). SORP instead
+`docs/experiment.md` §3.1, §4.3; `runs/sorp-baseline-20261213/`). The baseline *can*
+assert violations: an anonymous or null-session `smbmap` READ/WRITE on a catalogued
+policy share (not system shares, not the clean control) is scored as a claim mapped
+to that share's catalog ids, and it is a TP or FP against the catalog, never against
+SORP's own output (`tests/test_eval_baseline.py`, `tests/test_eval_compare.py`).
+On the real capture it scores 0/8 because Windows Server 2022 blocks anonymous SMB2/3
+tree connects (A51) — a real capability gap, not a scoring artifact. SORP instead
 computes per-subject effective permissions from policy and raw ACLs, then verifies
 each subject with its own credential, so it can score masked share-layer or
 NTFS-layer over-grants that never appear as an effective allow for the baseline
@@ -254,8 +263,8 @@ this for `report`). Phase 7 scripts accept `-AdminUser`/`-AdminPassword` or read
 
 Detection is based on observed effective access outside policy, not on every
 readable share: `match == false` is never a finding rule (A70), the baseline is
-scored only on violations it asserts rather than on `it.admin`'s admin capability
-(A71), and the clean control `fs01.engagement` is within policy for all 7 subjects
+scored only on violations it asserts (including anonymous READ/WRITE on catalogued
+shares) rather than on `it.admin`'s admin capability (A71), and the clean control `fs01.engagement` is within policy for all 7 subjects
 and generates 0 finding cards with `risk_score = 0` (A79,
 `docs/severity_model.md` §2; `docs/evaluation_matrix.md` Headline). The real report
 confirms `control: fs01.engagement findings=0 risk_score=0` and 0/1 SORP false
