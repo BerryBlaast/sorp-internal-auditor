@@ -55,6 +55,39 @@ _DOMAIN_RE = re.compile(r"Long domain name is:\s*(\S+)", re.IGNORECASE)
 _ADMIN_SHARES = frozenset({"ADMIN$", "C$", "IPC$", "NETLOGON", "SYSVOL"})
 
 
+_SECRET_FLAGS = frozenset({"-p", "--password", "--pass"})
+
+
+def _redact_argv(argv: Sequence[str]) -> list[str]:
+    """Return a copy of ``argv`` that is safe to persist in artifacts.
+
+    The value following ``-p`` / ``--password`` is replaced with
+    ``<redacted>``; ``--password=value`` and attached ``-pvalue`` forms are
+    handled too.  Only the *stored* copy is redacted; the real subprocess call
+    still receives the original argv.
+    """
+    items = [str(item) for item in argv]
+    # nmap's ``-p`` is a port list, not a password; nothing secret is passed.
+    if items and Path(items[0]).name.lower().startswith("nmap"):
+        return items
+    redacted: list[str] = []
+    hide_next = False
+    for arg in items:
+        if hide_next:
+            redacted.append("<redacted>")
+            hide_next = False
+        elif arg in _SECRET_FLAGS:
+            redacted.append(arg)
+            hide_next = True
+        elif arg.startswith("--password=") or arg.startswith("--pass="):
+            redacted.append(arg.split("=", 1)[0] + "=<redacted>")
+        elif arg.startswith("-p") and len(arg) > 2 and not arg.startswith("--"):
+            redacted.append("-p<redacted>")
+        else:
+            redacted.append(arg)
+    return redacted
+
+
 def _clean(text: str) -> str:
     return _ANSI_RE.sub("", text).replace("\r", "\n")
 
@@ -544,7 +577,7 @@ def run_baseline_capture(
                 "ended_at": now(),
                 "elapsed_s": None,
                 "error": f"tool not found: {exc}",
-                "argv": argv,
+                "argv": _redact_argv(argv),
             }
             return
         except subprocess.TimeoutExpired:
@@ -553,7 +586,7 @@ def run_baseline_capture(
                 "ended_at": now(),
                 "elapsed_s": None,
                 "error": f"timeout after {config.timeout_s}s",
-                "argv": argv,
+                "argv": _redact_argv(argv),
             }
             return
         ended = now()
@@ -567,7 +600,7 @@ def run_baseline_capture(
             "ended_at": ended,
             "elapsed_s": _seconds_between(started, ended),
             "returncode": result.returncode,
-            "argv": argv,
+            "argv": _redact_argv(argv),
         }
 
     nmap_argv = [

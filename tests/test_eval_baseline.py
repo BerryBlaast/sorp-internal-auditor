@@ -275,3 +275,53 @@ def test_real_capture_smoke() -> None:
     assert capture.enum4linux is not None
     assert capture.enum4linux["signing_required"] is True
     assert capture.enum4linux["elapsed_s"] == pytest.approx(0.9)
+
+
+# --- Claude audit #2: credentials must never be persisted -------------------
+
+
+def test_redact_argv_handles_p_flag() -> None:
+    assert bl._redact_argv(["smbmap", "-H", "h", "-p", "secret", "-d", "DOM"]) == [
+        "smbmap", "-H", "h", "-p", "<redacted>", "-d", "DOM",
+    ]
+
+
+def test_redact_argv_handles_password_long_flag() -> None:
+    assert bl._redact_argv(["-u", "u", "--password", "pw"]) == [
+        "-u", "u", "--password", "<redacted>",
+    ]
+    assert bl._redact_argv(["--password=pw"]) == ["--password=<redacted>"]
+    assert bl._redact_argv(["smbmap", "-psecret"]) == ["smbmap", "-p<redacted>"]
+
+
+def test_redact_argv_leaves_nmap_port_list_alone() -> None:
+    argv = ["nmap", "-sT", "-p", "445,631", "10.0.0.5"]
+    assert bl._redact_argv(argv) == argv
+
+
+def test_password_never_in_baseline_json(tmp_path: Path) -> None:
+    import json
+
+    password = "S3cr3t-Pa55!"
+
+    def fake_runner(argv, **kwargs):  # noqa: ANN001
+        return subprocess.CompletedProcess(argv, 0, stdout="[+] ok\n", stderr="")
+
+    def exploding_runner(argv, **kwargs):  # noqa: ANN001
+        raise subprocess.TimeoutExpired(argv, 1)
+
+    for runner in (fake_runner, exploding_runner):
+        root = tmp_path / runner.__name__
+        _, timings = run_baseline_capture(
+            root,
+            ports=[445],
+            settings=BaselineSettings(),
+            hosts=["10.0.0.5"],
+            credentials={"it.admin": {"username": "it.admin", "password": password}},
+            runner=runner,
+        )
+        capture = bl.BaselineCapture(source="live", directory=str(root), timings=timings)
+        dumped = json.dumps(capture.to_dict())
+        assert password not in dumped
+        assert password not in json.dumps(timings)
+        assert "<redacted>" in dumped
