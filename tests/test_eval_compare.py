@@ -508,3 +508,44 @@ def test_eval_cli_requires_kill_switch_for_live_capture(tmp_path: Path, monkeypa
     )
 
     assert rc == 1
+
+
+# --- Claude audit #6 / #15 ---------------------------------------------------
+
+
+def _compare_no_clock(n: int) -> dict:
+    from sorp.eval.compare import compare_run
+
+    observations = [
+        _obs(
+            f"o{i}", "alice", "fs01.public", "read", "allow",
+            timestamp=f"2026-01-01T00:00:0{i % 5}Z",
+        )
+        for i in range(n)
+    ]
+    return compare_run(
+        catalog=[_entry("MC-05", "fs01.public")],
+        clause=CLAUSE,
+        policy=POLICY,
+        permissions=[],
+        observations=observations,
+        run_id="test-run",
+        lab_id="SORP-LAB-TEST",
+    )
+
+
+def test_timing_note_uses_actual_counts() -> None:
+    result = _compare_no_clock(7)
+    sorp = result["timing"]["sorp"]
+    assert sorp["observation_count"] == 7
+    assert "7 observations" in sorp["note"]
+    assert "4-second window" in sorp["note"]
+    assert "393" not in sorp["note"]
+    assert "3-second" not in sorp["note"]
+
+
+def test_comparison_json_deterministic_across_rebuilds() -> None:
+    first = json.dumps(_compare_no_clock(7), sort_keys=True)
+    second = json.dumps(_compare_no_clock(7), sort_keys=True)
+    assert first == second
+    assert _compare_no_clock(7)["generated_at"] == "2026-01-01T00:00:04Z"

@@ -758,15 +758,23 @@ def compare_run(
             "phase_elapsed_s": phase_elapsed,
             "resolution_s": 1,
             "per_mc_derivable": False,
+            "observation_count": len(rows),
             "note": (
-                "no verify start/end timestamp is recorded; 393 observations fall in a "
-                "3-second window at 1-second resolution, so per-MC TTF is not derivable (A72)"
+                "no verify start/end timestamp is recorded; "
+                f"{len(rows)} observations fall in a "
+                f"{phase_elapsed if phase_elapsed is not None else 'n/a'}-second window "
+                "at 1-second resolution, so per-MC TTF is not derivable (A72)"
             ),
         },
         "baseline": dict(baseline_timings or baseline_dict.get("timings") or {}),
     }
 
-    generated = generated_at or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    # Deterministic (Claude audit #15): derive from the evidence, never from the
+    # wall clock, so rebuilding comparison.json from the same run is byte-stable.
+    # (meta.json's ended_at is rewritten by every phase, so it is not stable.)
+    generated = generated_at or (
+        timestamps[-1].strftime("%Y-%m-%dT%H:%M:%SZ") if timestamps else "unknown"
+    )
     return {
         "schema_version": "1.0",
         "phase": "5",
