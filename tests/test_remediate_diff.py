@@ -37,7 +37,26 @@ def _step(name: str, sid: str, rights: list[str], *, source: str = "ntfs") -> di
     }
 
 
-def _clean_run(root: Path, *, run_id: str) -> Path:
+def _write_raw_acl(root: Path) -> None:
+    """Minimal enumeration/ntfs_acl.json so ``raw_acl_checked`` is true."""
+    (root / "enumeration").mkdir(parents=True, exist_ok=True)
+    entry = {
+        "id": "fs01:HR_Shared:root",
+        "ntfs_aces": [
+            {
+                "sid": "S-1-5-21-1664528473-1905383713-4079965525-1103",
+                "resolved": True,
+                "access_type": "allow",
+                "mask": 0x1F01FF,
+            }
+        ],
+    }
+    (root / "enumeration" / "ntfs_acl.json").write_text(
+        json.dumps({"entries": [entry]}), encoding="utf-8"
+    )
+
+
+def _clean_run(root: Path, *, run_id: str, extra_obs: int = 4, raw_acl: bool = True) -> Path:
     (root / "perms").mkdir(parents=True, exist_ok=True)
     (root / "verify").mkdir(parents=True, exist_ok=True)
     permissions = [
@@ -65,14 +84,29 @@ def _clean_run(root: Path, *, run_id: str) -> Path:
             "observed": "allow",
         }
     ]
+    # Denied probes (policy-compliant) keep coverage >= the violating pass.
+    for index in range(extra_obs):
+        obs.append(
+            {
+                "obs_id": f"d{index}",
+                "subject": "fin.user",
+                "resource": "fs01.hr_shared",
+                "op": ["list", "read", "write", "delete"][index % 4],
+                "observed": "deny",
+            }
+        )
     (root / "verify" / "observations.jsonl").write_text(
         "\n".join(json.dumps(row) for row in obs) + "\n", encoding="utf-8"
     )
     (root / "meta.json").write_text(json.dumps({"run_id": run_id}), encoding="utf-8")
+    if raw_acl:
+        _write_raw_acl(root)
     return root
 
 
-def _violation_run(root: Path, *, run_id: str, include_mc06: bool = True) -> Path:
+def _violation_run(
+    root: Path, *, run_id: str, include_mc06: bool = True, raw_acl: bool = True
+) -> Path:
     (root / "perms").mkdir(parents=True, exist_ok=True)
     (root / "verify").mkdir(parents=True, exist_ok=True)
     permissions = [
@@ -129,6 +163,8 @@ def _violation_run(root: Path, *, run_id: str, include_mc06: bool = True) -> Pat
         "\n".join(json.dumps(row) for row in obs) + "\n", encoding="utf-8"
     )
     (root / "meta.json").write_text(json.dumps({"run_id": run_id}), encoding="utf-8")
+    if raw_acl:
+        _write_raw_acl(root)
     return root
 
 
@@ -270,3 +306,90 @@ def test_diff_does_not_depend_on_phase5_eval(tmp_path: Path) -> None:
     after = _clean_run(tmp_path / "p7-after", run_id="after")
     diff = compare_runs(before_run=before, after_run=after, policy=POLICY)
     assert diff["checks"]["after_zero_findings"] is True
+
+
+# --- Claude audit #3: success needs more than "zero findings" ---------------
+
+
+def _good(tmp_path: Path):
+    return (
+        _violation_run(tmp_path / "b", run_id="before"),
+        _clean_run(tmp_path / "a", run_id="after"),
+        _clean_run(tmp_path / "i", run_id="idem"),
+    )
+
+
+def test_diff_baseline_fixture_succeeds_with_no_failed_preconditions(tmp_path: Path) -> None:
+    before, after, idem = _good(tmp_path)
+    checks = compare_runs(
+        before_run=before, after_run=after, idempotent_run=idem, policy=POLICY
+    )["checks"]
+    assert checks["success"] is True
+    assert checks["failed_preconditions"] == []
+    assert checks["reason"] is None
+
+
+def test_diff_empty_before_fails(tmp_path: Path) -> None:
+    empty = _clean_run(tmp_path / "b", run_id="before")  # 0 findings
+    after = _clean_run(tmp_path / "a", run_id="after")
+    checks = compare_runs(before_run=empty, after_run=after, policy=POLICY)["checks"]
+    assert checks["after_zero_findings"] is True
+    assert checks["success"] is False
+    assert "nothing to clear" in checks["reason"]
+
+
+def test_diff_coverage_drop_fails(tmp_path: Path) -> None:
+    before, _, _ = _good(tmp_path)
+    thin = _clean_run(tmp_path / "thin", run_id="thin", extra_obs=0)
+    checks = compare_runs(before_run=before, after_run=thin, policy=POLICY)["checks"]
+    assert checks["success"] is False
+    assert "coverage dropped" in checks["reason"]
+
+
+def test_diff_same_run_fails(tmp_path: Path) -> None:
+    before, _, _ = _good(tmp_path)
+    checks = compare_runs(before_run=before, after_run=before, policy=POLICY)["checks"]
+    assert checks["success"] is False
+    assert "same run" in checks["reason"]
+
+
+def test_diff_success_requires_raw_acl_checked(tmp_path: Path) -> None:
+    before, _, idem = _good(tmp_path)
+    no_acl = _clean_run(tmp_path / "noacl", run_id="after", raw_acl=False)
+    checks = compare_runs(
+        before_run=before, after_run=no_acl, idempotent_run=idem, policy=POLICY
+    )["checks"]
+    assert checks["success"] is False
+    assert "raw_acl_checked false on after" in checks["reason"]
+
+
+def test_diff_requires_real_improvement(tmp_path: Path) -> None:
+    before, _, _ = _good(tmp_path)
+    same = _violation_run(tmp_path / "same", run_id="after")
+    checks = compare_runs(before_run=before, after_run=same, policy=POLICY)["checks"]
+    assert checks["success"] is False
+    assert "no improvement" in checks["reason"]
+
+
+def test_diff_idempotent_must_match_after(tmp_path: Path) -> None:
+    before, after, _ = _good(tmp_path)
+    # Idempotent pass with a different finding count than 'after' (here: after has 0).
+    dirty = _violation_run(tmp_path / "idirty", run_id="idem")
+    checks = compare_runs(
+        before_run=before, after_run=after, idempotent_run=dirty, policy=POLICY
+    )["checks"]
+    assert checks["success"] is False
+    assert "idempotent pass differs" in checks["reason"]
+
+
+def test_evaluate_run_on_empty_run_is_not_a_success(tmp_path: Path) -> None:
+    """An empty run is 'zero findings' but can never satisfy diff success."""
+    empty = tmp_path / "empty"
+    (empty / "perms").mkdir(parents=True)
+    (empty / "verify").mkdir()
+    (empty / "perms" / "effective.json").write_text('{"permissions": []}')
+    (empty / "verify" / "observations.jsonl").write_text("")
+    before, _, _ = _good(tmp_path)
+    checks = compare_runs(before_run=before, after_run=empty, policy=POLICY)["checks"]
+    assert checks["after_zero_findings"] is True
+    assert checks["success"] is False

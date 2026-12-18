@@ -1012,6 +1012,8 @@ def _cmd_remediate_diff(args: argparse.Namespace) -> int:
         f"remaining={','.join(delta['remaining_mcs']) or '-'}"
     )
     print(f"success:   {diff['checks']['success']}")
+    if diff["checks"].get("reason"):
+        print(f"reason:    {diff['checks']['reason']}")
     print(f"output:    {out_path}")
     if manifest_path is not None:
         print(f"manifest:  {manifest_path}")

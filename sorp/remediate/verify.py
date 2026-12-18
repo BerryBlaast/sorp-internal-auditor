@@ -530,6 +530,7 @@ def evaluate_run(
         "additional_violations": additional,
         "unresolved_sids": unresolved,
         "raw_acl_checked": raw_checked,
+        "observation_count": len(observations),
         "evaluable_entries": evaluable,
         "evaluable_count": len(EVALUABLE_ENTRIES),
         "finding_count": len(line_b_mcs),
